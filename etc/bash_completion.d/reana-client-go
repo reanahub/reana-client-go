@@ -1960,6 +1960,37 @@ _reana-client-go_test()
     noun_aliases=()
 }
 
+_reana-client-go_token()
+{
+    last_command="reana-client-go_token"
+
+    command_aliases=()
+
+    commands=()
+
+    flags=()
+    two_word_flags=()
+    local_nonpersistent_flags=()
+    flags_with_completion=()
+    flags_completion=()
+
+    flags+=("--access-token=")
+    two_word_flags+=("--access-token")
+    two_word_flags+=("-t")
+    local_nonpersistent_flags+=("--access-token")
+    local_nonpersistent_flags+=("--access-token=")
+    local_nonpersistent_flags+=("-t")
+    flags+=("--loglevel=")
+    two_word_flags+=("--loglevel")
+    two_word_flags+=("-l")
+    flags+=("--profile=")
+    two_word_flags+=("--profile")
+
+    must_have_one_flag=()
+    must_have_one_noun=()
+    noun_aliases=()
+}
+
 _reana-client-go_upload()
 {
     last_command="reana-client-go_upload"
@@ -2109,6 +2140,7 @@ _reana-client-go_root_command()
     commands+=("status")
     commands+=("stop")
     commands+=("test")
+    commands+=("token")
     commands+=("upload")
     commands+=("validate")
     commands+=("version")

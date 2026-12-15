@@ -73,6 +73,7 @@ func NewRootCmd() *cobra.Command {
 				newLoginCmd(),
 				newLogoutCmd(),
 				newPingCmd(),
+				newTokenCmd(),
 				newVersionCmd(),
 			},
 		},
@@ -239,7 +240,9 @@ func validateFlags(cmd *cobra.Command) error {
 		if _, err := manager.TLSStatus(serverURL); err != nil {
 			return err
 		}
-		if tokenValue == "" {
+		// The token command resolves the saved login itself, so that a single
+		// invocation never refreshes it twice.
+		if tokenValue == "" && cmd.Name() != "token" {
 			if _, err := manager.AccessToken(cmd.Context(), serverURL); err != nil {
 				return auth.ForServer(serverURL, "saved login", err)
 			}
