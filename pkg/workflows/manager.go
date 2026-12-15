@@ -184,13 +184,24 @@ func uploadFileAs(
 	query := endpoint.Query()
 	query.Set("file_name", workspaceFileName)
 	endpoint.RawQuery = query.Encode()
-	var body io.Reader = http.NoBody
-	if info.Size() > 0 {
-		body = io.LimitReader(file, info.Size())
-	}
-	request, err := http.NewRequest(http.MethodPost, endpoint.String(), body)
+	request, err := http.NewRequest(
+		http.MethodPost,
+		endpoint.String(),
+		http.NoBody,
+	)
 	if err != nil {
 		return "", err
+	}
+	if info.Size() > 0 {
+		// The file is sent again from its start if the server closes a reused
+		// connection before it handles the request.
+		newBody := func() io.ReadCloser {
+			return io.NopCloser(io.NewSectionReader(file, 0, info.Size()))
+		}
+		request.Body = newBody()
+		request.GetBody = func() (io.ReadCloser, error) {
+			return newBody(), nil
+		}
 	}
 	request.ContentLength = info.Size()
 	request.Header.Set("Content-Type", "application/octet-stream")

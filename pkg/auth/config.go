@@ -14,6 +14,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -183,13 +184,117 @@ func (m *Manager) serverHTTPClient(serverURL string) (*http.Client, error) {
 	return newHTTPClient(verify)
 }
 
-// NewHTTPClient builds an API transport using this invocation's resolved policy.
-func (m *Manager) NewHTTPClient(serverURL string) (*http.Client, error) {
-	client, err := m.serverHTTPClient(serverURL)
-	if err == nil {
-		warnTLSVerification(client, serverURL)
+// apiIdleTimeout is the time after which an unused connection to the REANA
+// server is closed. Requests that closely follow each other share a connection,
+// whereas a command that waits between its requests opens a new one, because the
+// old one may not survive a sleeping computer or a change of network.
+const apiIdleTimeout = 2 * time.Second
+
+// apiTransport shares connections between API requests. After a failure, later
+// requests open new connections, because HTTP/2 connections would otherwise
+// stay in use after a timeout even if they are dead.
+type apiTransport struct {
+	mutex   sync.Mutex
+	current *http.Transport
+}
+
+func (t *apiTransport) transport() *http.Transport {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	return t.current
+}
+
+func (t *apiTransport) RoundTrip(
+	request *http.Request,
+) (*http.Response, error) {
+	transport := t.transport()
+	response, err := transport.RoundTrip(request)
+	if err != nil {
+		t.replace(transport)
+		return nil, err
 	}
-	return client, err
+	response.Body = &apiResponseBody{
+		ReadCloser: response.Body,
+		onFailure:  func() { t.replace(transport) },
+	}
+	return response, nil
+}
+
+// CloseIdleConnections lets http.Client close the shared idle connections.
+func (t *apiTransport) CloseIdleConnections() {
+	t.transport().CloseIdleConnections()
+}
+
+func (t *apiTransport) replace(failed *http.Transport) {
+	t.mutex.Lock()
+	if t.current == failed {
+		t.current = failed.Clone()
+	}
+	t.mutex.Unlock()
+	failed.CloseIdleConnections()
+}
+
+// apiResponseBody reports connections that fail in the middle of a response.
+type apiResponseBody struct {
+	io.ReadCloser
+	onFailure func()
+}
+
+func (body *apiResponseBody) Read(buffer []byte) (int, error) {
+	read, err := body.ReadCloser.Read(buffer)
+	if err != nil && err != io.EOF {
+		body.onFailure()
+	}
+	return read, err
+}
+
+// apiClientKey identifies API clients that can share their connections.
+type apiClientKey struct {
+	serverURL             string
+	responseHeaderTimeout time.Duration
+}
+
+// NewHTTPClient returns an API client using this invocation's resolved policy.
+// Clients for the same server share their connections.
+func (m *Manager) NewHTTPClient(serverURL string) (*http.Client, error) {
+	return m.apiClient(apiClientKey{serverURL: serverURL})
+}
+
+// NewStreamingHTTPClient is like NewHTTPClient, but limits the time to wait for
+// a response after the request was sent.
+func (m *Manager) NewStreamingHTTPClient(
+	serverURL string,
+	responseHeaderTimeout time.Duration,
+) (*http.Client, error) {
+	return m.apiClient(apiClientKey{serverURL, responseHeaderTimeout})
+}
+
+func (m *Manager) apiClient(key apiClientKey) (*http.Client, error) {
+	m.apiClientsMutex.Lock()
+	defer m.apiClientsMutex.Unlock()
+	client, ok := m.apiClients[key]
+	if !ok {
+		var err error
+		client, err = m.serverHTTPClient(key.serverURL)
+		if err != nil {
+			return nil, err
+		}
+		warnTLSVerification(client, key.serverURL)
+		transport, ok := client.Transport.(*http.Transport)
+		if !ok {
+			return nil, errors.New("unexpected REANA HTTP transport")
+		}
+		transport.IdleConnTimeout = apiIdleTimeout
+		transport.ResponseHeaderTimeout = key.responseHeaderTimeout
+		client.Transport = &apiTransport{current: transport}
+		if m.apiClients == nil {
+			m.apiClients = make(map[apiClientKey]*http.Client)
+		}
+		m.apiClients[key] = client
+	}
+	// Callers set their own timeout and wrap the shared transport.
+	shared := *client
+	return &shared, nil
 }
 
 // TLSStatus reports the same policy used by this manager's transports.

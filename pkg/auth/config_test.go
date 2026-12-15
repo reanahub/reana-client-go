@@ -10,11 +10,19 @@ package auth
 
 import (
 	"bytes"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/reanahub/reana-client-go/pkg/config"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -141,5 +149,137 @@ func TestNewHTTPClientKeepsVerificationAndCABundlePrecedenceSilent(
 	}
 	if output.Len() != 0 {
 		t.Fatalf("CA precedence emitted insecure warning: %q", output.String())
+	}
+}
+
+func TestManagerSharesAPIConnections(t *testing.T) {
+	savedTestServer(t, "https://reana.example.org", true)
+	t.Setenv(caCertsEnv, "")
+	manager, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := func(client *http.Client, err error) *apiTransport {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Callers change their client, which must not affect the others.
+		defer func() { client.Transport = nil }()
+		return client.Transport.(*apiTransport)
+	}
+
+	first := shared(manager.NewHTTPClient("https://reana.example.org"))
+	if shared(manager.NewHTTPClient("https://reana.example.org")) != first {
+		t.Error("clients of the same server do not share connections")
+	}
+	if shared(manager.NewHTTPClient("https://other.example.org")) == first {
+		t.Error("clients of different servers share connections")
+	}
+	streaming := shared(manager.NewStreamingHTTPClient(
+		"https://reana.example.org", time.Minute,
+	))
+	if streaming == first ||
+		streaming.current.ResponseHeaderTimeout != time.Minute ||
+		first.current.ResponseHeaderTimeout != 0 {
+		t.Error("clients with different timeouts share connections")
+	}
+	// Commands that follow a workflow use a new connection for every check.
+	interval := time.Duration(config.CheckInterval) * time.Second
+	if idle := first.current.IdleConnTimeout; idle <= 0 || idle >= interval {
+		t.Errorf("idle timeout = %s, want less than %s", idle, interval)
+	}
+}
+
+// startAPIServer returns a client for the server and the number of connections
+// that the server received.
+func startAPIServer(
+	t *testing.T,
+	server *httptest.Server,
+) (*http.Client, *atomic.Int32) {
+	t.Helper()
+	connections := new(atomic.Int32)
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	savedTestServer(t, server.URL, false)
+	manager, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := manager.NewHTTPClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, connections
+}
+
+func TestAPIClientClosesIdleConnections(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(
+		w http.ResponseWriter, _ *http.Request,
+	) {
+		_, _ = w.Write([]byte("response"))
+	}))
+	client, connections := startAPIServer(t, server)
+	for want := int32(1); want <= 2; want++ {
+		response, err := client.Get(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		if count := connections.Load(); count != want {
+			t.Errorf("connections = %d, want %d", count, want)
+		}
+		client.CloseIdleConnections()
+	}
+}
+
+func TestAPIClientReplacesFailedConnection(t *testing.T) {
+	for _, when := range []string{"before response", "during response"} {
+		t.Run(when, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(
+				w http.ResponseWriter, r *http.Request,
+			) {
+				if r.ProtoMajor != 2 {
+					t.Errorf("protocol = %s, want HTTP/2", r.Proto)
+				}
+				failed := requests.Add(1) == 2
+				if !failed || when == "during response" {
+					_, _ = w.Write([]byte("partial"))
+					_ = http.NewResponseController(w).Flush()
+				}
+				if failed {
+					// This keeps the HTTP/2 connection open.
+					panic(http.ErrAbortHandler)
+				}
+			}))
+			server.EnableHTTP2 = true
+			client, connections := startAPIServer(t, server)
+			for number, want := range []struct {
+				failed      bool
+				connections int32
+			}{{false, 1}, {true, 1}, {false, 2}, {false, 2}} {
+				response, err := client.Get(server.URL)
+				if err == nil {
+					_, err = io.ReadAll(response.Body)
+					_ = response.Body.Close()
+				}
+				if failed := err != nil; failed != want.failed {
+					t.Fatalf("request %d: error = %v", number+1, err)
+				}
+				if count := connections.Load(); count != want.connections {
+					t.Errorf(
+						"request %d: connections = %d, want %d",
+						number+1, count, want.connections,
+					)
+				}
+			}
+		})
 	}
 }

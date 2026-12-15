@@ -13,16 +13,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 
 	"github.com/spf13/viper"
@@ -30,10 +34,15 @@ import (
 
 func useWorkflowServer(t *testing.T, handler http.Handler) {
 	t.Helper()
+	startWorkflowServer(t, httptest.NewUnstartedServer(handler))
+}
+
+func startWorkflowServer(t *testing.T, server *httptest.Server) {
+	t.Helper()
 	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/client.json")
 	t.Setenv("REANA_SERVER_TLS_VERIFY", "")
 	t.Setenv("REANA_SERVER_URL", "")
-	server := httptest.NewTLSServer(handler)
+	server.StartTLS()
 	viper.Set("server-url", server.URL)
 	store, err := auth.NewStore()
 	if err != nil {
@@ -519,4 +528,130 @@ func TestWorkflowOperationErrors(t *testing.T) {
 			t.Fatal("expected malformed Content-Disposition error")
 		}
 	})
+}
+
+// countConnections starts a server that counts its connections, and shares one
+// manager between the requests as the commands do.
+func countConnections(
+	t *testing.T,
+	http2 bool,
+	handler http.HandlerFunc,
+) *atomic.Int32 {
+	t.Helper()
+	connections := new(atomic.Int32)
+	server := httptest.NewUnstartedServer(handler)
+	server.EnableHTTP2 = http2
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	startWorkflowServer(t, server)
+	manager, err := auth.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetAuthManager(manager)
+	t.Cleanup(func() { client.SetAuthManager(nil) })
+	return connections
+}
+
+func writeInput(t *testing.T, contents string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "input.txt")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRequestsShareConnection(t *testing.T) {
+	input := writeInput(t, "input")
+	requests := map[string]func() error{
+		"upload": func() error {
+			_, err := UploadFile("token", "analysis", input)
+			return err
+		},
+		"download": func() error {
+			_, _, _, err := DownloadFile("token", "analysis", "output.txt")
+			return err
+		},
+		"status": func() error {
+			_, err := GetStatus("token", "analysis")
+			return err
+		},
+	}
+	for name, request := range requests {
+		for _, http2 := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/http2=%t", name, http2), func(t *testing.T) {
+				connections := countConnections(t, http2, func(
+					w http.ResponseWriter, r *http.Request,
+				) {
+					if (r.ProtoMajor == 2) != http2 {
+						t.Errorf("protocol = %s", r.Proto)
+					}
+					if name == "download" {
+						w.Header().
+							Set("Content-Type", "application/octet-stream")
+						w.Header().
+							Set("Content-Disposition", "attachment; filename=output.txt")
+					} else {
+						w.Header().Set("Content-Type", "application/json")
+					}
+					_, _ = w.Write([]byte(`{"message":"uploaded"}`))
+				})
+				for range 5 {
+					if err := request(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if count := connections.Load(); count != 1 {
+					t.Errorf("connections = %d, want 1", count)
+				}
+			})
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (function roundTripFunc) RoundTrip(
+	request *http.Request,
+) (*http.Response, error) {
+	return function(request)
+}
+
+func TestUploadCanBeSentAgain(t *testing.T) {
+	var sent []string
+	httpClient := &http.Client{Transport: roundTripFunc(func(
+		request *http.Request,
+	) (*http.Response, error) {
+		again, err := request.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		for _, body := range []io.Reader{request.Body, again} {
+			contents, err := io.ReadAll(body)
+			if err != nil {
+				return nil, err
+			}
+			sent = append(sent, string(contents))
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body: io.NopCloser(
+				strings.NewReader(`{"message":"uploaded"}`),
+			),
+		}, nil
+	})}
+	if _, err := uploadFileAs(
+		httpClient,
+		&url.URL{Scheme: "https", Host: "reana.example.org"},
+		"token", "analysis", writeInput(t, "input"), "input.txt",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []string{"input", "input"}) {
+		t.Errorf("sent = %q, want the whole file twice", sent)
+	}
 }

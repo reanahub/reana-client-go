@@ -256,6 +256,12 @@ func TestAPIClientDisablesGoOpenAPIDumpsAtDebugLevel(t *testing.T) {
 
 func TestStreamingHTTPClientReturnsBoundedClientWithNoTimeout(t *testing.T) {
 	setServerURL(t, "https://reana.example")
+	manager, err := auth.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetAuthManager(manager)
+	t.Cleanup(func() { SetAuthManager(nil) })
 
 	httpClient, u, err := StreamingHTTPClient()
 	if err != nil {
@@ -277,19 +283,15 @@ func TestStreamingHTTPClientReturnsBoundedClientWithNoTimeout(t *testing.T) {
 			httpClient.Transport,
 		)
 	}
-	inner, ok := transport.transport.(*http.Transport)
-	if !ok {
-		t.Fatalf(
-			"inner transport type = %T, want *http.Transport",
-			transport.transport,
-		)
+	shared, err := manager.NewStreamingHTTPClient(
+		"https://reana.example",
+		apiRequestTimeout,
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if inner.ResponseHeaderTimeout != apiRequestTimeout {
-		t.Fatalf(
-			"ResponseHeaderTimeout = %v, want %v",
-			inner.ResponseHeaderTimeout,
-			apiRequestTimeout,
-		)
+	if transport.transport != shared.Transport {
+		t.Fatalf("transport does not wait %v for a response", apiRequestTimeout)
 	}
 }
 

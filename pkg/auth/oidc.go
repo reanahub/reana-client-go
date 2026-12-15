@@ -111,6 +111,8 @@ type Manager struct {
 	tlsMutex         sync.Mutex
 	accessToken      *commandAccessToken // Set once a command has used the saved login.
 	accessTokenMutex sync.Mutex
+	apiClients       map[apiClientKey]*http.Client
+	apiClientsMutex  sync.Mutex
 
 	Store         *Store
 	HTTPClient    *http.Client // REANA server requests, including discovery.

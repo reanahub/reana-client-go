@@ -241,17 +241,17 @@ func StreamingHTTPClient() (*http.Client, *url.URL, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	httpClient, err := manager.NewHTTPClient(normalized)
+	httpClient, err := manager.NewStreamingHTTPClient(
+		normalized,
+		apiRequestTimeout,
+	)
 	if err != nil {
 		return nil, nil, err
 	}
-	transport, ok := httpClient.Transport.(*http.Transport)
-	if !ok {
-		return nil, nil, errors.New("unexpected REANA HTTP transport")
-	}
-	transport.ResponseHeaderTimeout = apiRequestTimeout
 	httpClient.Timeout = 0
-	httpClient.Transport = &boundedResponseTransport{transport: transport}
+	httpClient.Transport = &boundedResponseTransport{
+		transport: httpClient.Transport,
+	}
 	return httpClient, u, nil
 }
 
