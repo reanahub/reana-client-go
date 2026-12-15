@@ -15,6 +15,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
@@ -385,6 +386,9 @@ func displayListPayload(
 						cmd.Context(),
 						workflow.Name,
 					)
+					if auth.IsAuthenticationError(err) {
+						return err
+					}
 					if err != nil {
 						log.Debugf(
 							"could not fetch interactive session secret for %q: %v",

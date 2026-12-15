@@ -109,6 +109,8 @@ type Manager struct {
 	managedClients   bool
 	tlsPolicies      map[string]bool
 	tlsMutex         sync.Mutex
+	accessToken      *commandAccessToken // Set once a command has used the saved login.
+	accessTokenMutex sync.Mutex
 
 	Store         *Store
 	HTTPClient    *http.Client // REANA server requests, including discovery.
@@ -491,20 +493,7 @@ func tokenExpiry(
 	if expiresIn != nil {
 		return lifetimeExpiry(expiresIn, "expires_in", now)
 	}
-	parts := strings.Split(accessToken, ".")
-	if len(parts) != 3 {
-		return "", nil
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", nil
-	}
-	var claims struct {
-		ExpiresAt json.Number `json:"exp"`
-	}
-	if json.Unmarshal(payload, &claims) != nil {
-		return "", nil
-	}
+	claims := decodeTokenClaims(accessToken)
 	seconds, err := strconv.ParseInt(string(claims.ExpiresAt), 10, 64)
 	if err != nil {
 		return "", nil
@@ -1030,11 +1019,8 @@ func accessTokenValid(credentials Credentials, now time.Time) bool {
 	return err == nil && expiresAt.Add(-expiryLeeway).After(now)
 }
 
-// AccessToken returns a valid stored token, refreshing it when necessary.
-func (m *Manager) AccessToken(
-	ctx context.Context,
-	serverURL string,
-) (string, error) {
+// resolveServer normalises a server URL, which defaults to the active server.
+func (m *Manager) resolveServer(serverURL string) (string, error) {
 	if serverURL == "" {
 		var err error
 		serverURL, err = m.Store.ActiveServer()
@@ -1047,18 +1033,32 @@ func (m *Manager) AccessToken(
 			NoServerMessage,
 		)
 	}
+	return NormalizeServerURL(serverURL)
+}
+
+// validCredentials returns the saved login, refreshing it when necessary.
+func (m *Manager) validCredentials(
+	ctx context.Context,
+	serverURL string,
+) (Credentials, error) {
 	credentials, err := m.Store.Get(serverURL)
+	if err != nil || accessTokenValid(credentials, m.Now()) {
+		return credentials, err
+	}
+	return m.Refresh(ctx, serverURL, credentials)
+}
+
+// AccessToken returns a valid stored token, refreshing it when necessary.
+func (m *Manager) AccessToken(
+	ctx context.Context,
+	serverURL string,
+) (string, error) {
+	serverURL, err := m.resolveServer(serverURL)
 	if err != nil {
 		return "", err
 	}
-	if accessTokenValid(credentials, m.Now()) {
-		return credentials.AccessToken, nil
-	}
-	refreshed, err := m.Refresh(ctx, serverURL, credentials)
-	if err != nil {
-		return "", err
-	}
-	return refreshed.AccessToken, nil
+	credentials, err := m.validCredentials(ctx, serverURL)
+	return credentials.AccessToken, err
 }
 
 // Refresh rotates an expired access token with cross-process serialization.

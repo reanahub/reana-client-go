@@ -14,6 +14,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	log "github.com/sirupsen/logrus"
@@ -76,6 +77,9 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 	}
 	quotaPeriodInfo := quotaPeriodInfo{}
 	quotaResp, err := api.Operations.GetYou(quotaParams, nil)
+	if auth.IsAuthenticationError(err) {
+		return err
+	}
 	if err != nil {
 		log.Debugf(
 			"Could not enrich cluster info with quota period details: %v",

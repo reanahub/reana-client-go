@@ -13,6 +13,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
@@ -86,6 +87,9 @@ func (o *rmOptions) run(cmd *cobra.Command) error {
 		rmParams.SetFileName(fileName)
 
 		rmResp, err := api.Operations.DeleteFile(rmParams, nil)
+		if auth.IsAuthenticationError(err) {
+			return err
+		}
 		if err != nil {
 			hasError = true
 			displayer.DisplayMessage(

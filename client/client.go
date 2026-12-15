@@ -219,7 +219,7 @@ func AccessToken(ctx context.Context, token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return manager.AccessToken(ctx, viper.GetString("server-url"))
+	return manager.CommandAccessToken(ctx, viper.GetString("server-url"))
 }
 
 // StreamingHTTPClient returns a client for large raw request bodies and bounded
@@ -285,7 +285,7 @@ func newAPIClient(
 		if token != "" {
 			return token, nil
 		}
-		return manager.AccessToken(ctx, normalized)
+		return manager.CommandAccessToken(ctx, normalized)
 	}
 
 	var transport http.RoundTripper = httpClient.Transport

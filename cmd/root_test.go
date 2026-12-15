@@ -10,9 +10,12 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -494,5 +497,244 @@ func TestBindViperToCmdFlagPropagatesSetError(t *testing.T) {
 		t.Fatal(
 			"expected an error when the viper value cannot be applied to the flag",
 		)
+	}
+}
+
+func accountToken(subject string) string {
+	payload := fmt.Sprintf(`{"iss":"issuer","sub":%q}`, subject)
+	return "header." + base64.RawURLEncoding.EncodeToString([]byte(payload)) +
+		".signature"
+}
+
+func saveAccountLogin(
+	t *testing.T,
+	serverURL, subject string,
+	expiresIn time.Duration,
+) {
+	t.Helper()
+	store, err := auth.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Put(serverURL, auth.Credentials{
+		Issuer:        serverURL,
+		ClientID:      "reana-client",
+		TokenEndpoint: serverURL + "/token",
+		AccessToken:   accountToken(subject),
+		AccessTokenExpiresAt: time.Now().
+			Add(expiresIn).
+			Format(time.RFC3339),
+		RefreshToken: subject,
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lostLoginServer answers the requests of all tested commands and calls a
+// function after the chosen number of API requests. It issues access tokens
+// that expire at once, so that commands check the login before every request.
+type lostLoginServer struct {
+	*httptest.Server
+	tokens          []string
+	failRefreshes   bool
+	failedRefreshes int
+	failRequest     int
+	changeAfter     int
+	change          func()
+}
+
+func newLostLoginServer(t *testing.T, changeAfter int) *lostLoginServer {
+	t.Helper()
+	server := &lostLoginServer{changeAfter: changeAfter, change: func() {}}
+	server.Server = httptest.NewTLSServer(http.HandlerFunc(server.serve))
+	t.Cleanup(server.Close)
+	t.Cleanup(viper.Reset)
+	trustAuthTestServer(t, server.Server)
+	savedTestServer(t, server.URL, true)
+	t.Setenv("REANA_ACCESS_TOKEN", "")
+	saveAccountLogin(t, server.URL, "jane", -time.Hour)
+	return server
+}
+
+func (server *lostLoginServer) serve(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Path == "/token" {
+		if server.failRefreshes {
+			server.failedRefreshes++
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = fmt.Fprint(w, `{"error":"try again later"}`)
+			return
+		}
+		user := r.PostFormValue("refresh_token")
+		_, _ = fmt.Fprintf(
+			w,
+			`{"access_token":%q,"refresh_token":%q,`+
+				`"token_type":"Bearer","expires_in":0}`,
+			accountToken(user),
+			user,
+		)
+		return
+	}
+	server.tokens = append(
+		server.tokens,
+		strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "),
+	)
+	if len(server.tokens) == server.changeAfter {
+		server.change()
+	}
+	if len(server.tokens) == server.failRequest {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprint(w, `{"message":"database is busy"}`)
+		return
+	}
+	serveLostLoginAPI(w, r)
+}
+
+func serveLostLoginAPI(w http.ResponseWriter, r *http.Request) {
+	const run = `{"id":"id-%[1]s","name":"analysis.%[1]s","user":"user",` +
+		`"status":"finished","created":"2026-12-15T10:00:00","progress":{},` +
+		`"size":{"raw":0,"human_readable":"0"},` +
+		`"session_uri":"/session","session_status":"created"}`
+	switch path := r.URL.Path; {
+	case path == "/api/workflows":
+		_, _ = fmt.Fprintf(
+			w,
+			`{"items":[`+run+`,`+strings.ReplaceAll(run, "[1]", "[2]")+`,`+
+				strings.ReplaceAll(run, "[1]", "[3]")+`],"total":3}`,
+			"1", "1.1", "1.2",
+		)
+	case path == "/api/info":
+		_, _ = fmt.Fprint(w, `{}`)
+	case strings.HasSuffix(path, "/status"):
+		_, _ = fmt.Fprintf(w, run, "1")
+	case strings.HasSuffix(path, "/interactive-session-secret"):
+		_, _ = fmt.Fprint(w, `{"session_secret":"secret","path":"/session"}`)
+	case strings.Contains(path, "/workspace/") && r.Method == http.MethodGet:
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set(
+			"Content-Disposition",
+			"attachment; filename="+filepath.Base(path),
+		)
+		_, _ = fmt.Fprint(w, "data")
+	case strings.Contains(path, "/workspace/"):
+		_, _ = fmt.Fprintf(
+			w,
+			`{"deleted":{%q:{"size":1}},"failed":{}}`,
+			filepath.Base(path),
+		)
+	default:
+		_, _ = fmt.Fprint(
+			w,
+			`{"message":"OK","workflow_id":"id-1","workflow_name":"analysis.1"}`,
+		)
+	}
+}
+
+// multiRequestCommands are the commands that make several similar requests,
+// together with the number of requests after which the login changes.
+func multiRequestCommands(t *testing.T) map[string]struct {
+	changeAfter int
+	args        []string
+} {
+	t.Helper()
+	directory := t.TempDir()
+	var files []string
+	for _, name := range []string{"a", "b", "c"} {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, path)
+	}
+	feature := writeCommandFeature(t, "login.feature", passingFeature)
+	users := []string{
+		"--user", "a@example.org", "--user", "b@example.org",
+		"--user", "c@example.org",
+	}
+	return map[string]struct {
+		changeAfter int
+		args        []string
+	}{
+		"upload": {1, append([]string{"upload"}, files...)},
+		"download": {
+			1,
+			[]string{"download", "a", "b", "c", "-o", t.TempDir()},
+		},
+		"rm":           {1, []string{"rm", "a", "b", "c"}},
+		"share-add":    {1, append([]string{"share-add"}, users...)},
+		"share-remove": {1, append([]string{"share-remove"}, users...)},
+		// The status, the list of runs and the first deletion.
+		"delete": {3, []string{"delete", "--include-all-restarts"}},
+		"info":   {1, []string{"info"}},
+		// The list of runs and the first session.
+		"list": {2, []string{"list", "--sessions"}},
+		"test": {1, []string{"test", "-n", feature}},
+	}
+}
+
+func TestCommandStopsWhenItsLoginIsLost(t *testing.T) {
+	for name, command := range multiRequestCommands(t) {
+		for loss, message := range map[string]string{
+			"other account":  "changed to another account",
+			"failed refresh": "try again later",
+		} {
+			t.Run(name+", "+loss, func(t *testing.T) {
+				server := newLostLoginServer(t, command.changeAfter)
+				server.change = func() {
+					if loss == "other account" {
+						saveAccountLogin(t, server.URL, "john", time.Hour)
+					} else {
+						server.failRefreshes = true
+					}
+				}
+				args := command.args
+				if name != "list" && name != "info" {
+					args = append(args, "-w", "analysis.1")
+				}
+				output, err := ExecuteCommand(NewRootCmd(), args...)
+				if err == nil {
+					t.Fatalf("expected an error, got output %q", output)
+				}
+				shown := output + err.Error()
+				if strings.Count(shown, message) != 1 {
+					t.Errorf("expected one %q in %q", message, shown)
+				}
+				if len(server.tokens) != command.changeAfter {
+					t.Errorf("got %d API requests", len(server.tokens))
+				}
+				for _, token := range server.tokens {
+					if token != accountToken("jane") {
+						t.Errorf("request with unexpected token %q", token)
+					}
+				}
+				if server.failedRefreshes > 1 {
+					t.Errorf("got %d failed refreshes", server.failedRefreshes)
+				}
+			})
+		}
+	}
+}
+
+func TestExplicitTokenDoesNotDependOnSavedLogin(t *testing.T) {
+	explicitToken := accountToken("robot")
+	command := multiRequestCommands(t)["upload"]
+	server := newLostLoginServer(t, command.changeAfter)
+	server.change = func() {
+		saveAccountLogin(t, server.URL, "john", -time.Hour)
+	}
+	args := append(command.args, "-w", "analysis.1", "-t", explicitToken)
+	if output, err := ExecuteCommand(NewRootCmd(), args...); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	if len(server.tokens) != 3 {
+		t.Errorf("got %d API requests", len(server.tokens))
+	}
+	for _, token := range server.tokens {
+		if token != explicitToken {
+			t.Errorf("request with unexpected token %q", token)
+		}
 	}
 }

@@ -291,3 +291,20 @@ func assertSharingJSON(
 		}
 	}
 }
+
+func TestSharingContinuesAfterConnectionError(t *testing.T) {
+	commands := multiRequestCommands(t)
+	for _, name := range []string{"share-add", "share-remove"} {
+		t.Run(name, func(t *testing.T) {
+			server := newLostLoginServer(t, 1)
+			server.change = func() { panic(http.ErrAbortHandler) }
+			args := append(commands[name].args, "-w", "analysis.1")
+			output, err := ExecuteCommand(NewRootCmd(), args...)
+			if err == nil ||
+				strings.Count(output, "Could not connect") != 1 ||
+				!strings.Contains(output, "b@example.org, c@example.org") {
+				t.Errorf("expected one failed user, got %v: %s", err, output)
+			}
+		})
+	}
+}

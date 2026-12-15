@@ -16,6 +16,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
@@ -126,6 +127,9 @@ func (o *downloadOptions) run(cmd *cobra.Command, args []string) error {
 			o.workflow,
 			file,
 		)
+		if auth.IsAuthenticationError(err) {
+			return err
+		}
 		if err != nil {
 			downloadFailed = true
 			displayer.DisplayMessage(

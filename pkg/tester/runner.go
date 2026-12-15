@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reanahub/reana-client-go/pkg/auth"
+
 	gherkin "github.com/cucumber/gherkin/go/v42"
 	messages "github.com/cucumber/messages/go/v34"
 )
@@ -190,6 +192,9 @@ func ParseAndRun(
 			err := matched.definition.handler(workflow, matched.arguments)
 			if err == nil {
 				continue
+			}
+			if auth.IsAuthenticationError(err) {
+				return "", nil, err
 			}
 			var skipped *stepSkipped
 			if errors.As(err, &skipped) {

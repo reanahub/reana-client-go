@@ -10,10 +10,8 @@ package cmd
 
 import (
 	"github.com/reanahub/reana-client-go/client"
-	"github.com/reanahub/reana-client-go/pkg/auth"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 const tokenDesc = `
@@ -43,11 +41,7 @@ func newTokenCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			accessToken, err := client.AccessToken(cmd.Context(), token)
 			if err != nil {
-				return auth.ForServer(
-					viper.GetString("server-url"),
-					"saved login",
-					err,
-				)
+				return err
 			}
 			cmd.Println(accessToken)
 			return nil

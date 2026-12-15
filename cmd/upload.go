@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
@@ -110,6 +111,9 @@ func (o *uploadOptions) run(cmd *cobra.Command, args []string) error {
 	uploadFailed := false
 	for _, file := range files {
 		_, err := workflows.UploadFile(o.token, o.workflow, file)
+		if auth.IsAuthenticationError(err) {
+			return err
+		}
 		if err != nil {
 			uploadFailed = true
 			displayer.DisplayMessage(

@@ -13,6 +13,7 @@ import (
 	"fmt"
 
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
@@ -313,19 +314,28 @@ func (o *deleteOptions) deleteRestartSeries(
 	}
 	deletedLabels = append(deletedLabels, selectedLabel)
 
+	var loginError error
 	for _, run := range siblings {
 		idOrName := run.ID
 		if idOrName == "" {
 			idOrName = run.Name
 		}
 		label := workflows.FormatRunNumberLabel(run.Name)
-		if err := workflows.UpdateStatus(
-			o.token,
-			idOrName,
-			"deleted",
-			false,
-			false,
-		); err != nil {
+		err := loginError
+		if err == nil {
+			err = workflows.UpdateStatus(
+				o.token,
+				idOrName,
+				"deleted",
+				false,
+				false,
+			)
+		}
+		if auth.IsAuthenticationError(err) {
+			// Report the remaining runs as failed without trying them.
+			loginError = err
+		}
+		if err != nil {
 			failures = append(failures, workflowDeletionFailure{
 				label: label,
 				err:   err,
@@ -371,14 +381,24 @@ func restartSeriesDeletionError(
 	if deletedRuns == "" {
 		deletedRuns = "none"
 	}
+	reason := fmt.Sprintf(
+		"First error: %s",
+		errorhandler.HandleApiError(failures[0].err),
+	)
+	// A lost login stops the deletion, so it is always the last error.
+	lastError := failures[len(failures)-1].err
+	if auth.IsAuthenticationError(lastError) &&
+		!auth.IsAuthenticationError(failures[0].err) {
+		reason += fmt.Sprintf("\nLast error: %s", lastError)
+	}
 	return fmt.Errorf(
 		"workflow run '%s' could not be fully deleted.\nDeleted runs: %s\n"+
-			"Failed runs: %s\nFirst error: %s\nRetry deleting the failed "+
+			"Failed runs: %s\n%s\nRetry deleting the failed "+
 			"run(s) with --include-all-restarts",
 		fullName,
 		deletedRuns,
 		workflows.FormatRunLabelList(failedLabels, maxRestartLabels),
-		errorhandler.HandleApiError(failures[0].err),
+		reason,
 	)
 }
 

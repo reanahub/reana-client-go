@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
@@ -708,4 +709,34 @@ func hasDeleteRequest(requests []deleteAPIRequest, path string) bool {
 		}
 	}
 	return false
+}
+
+func TestDeleteReportsLostLoginAfterAnotherError(t *testing.T) {
+	// The status, the list of runs and two deletions, the last of which fails.
+	server := newLostLoginServer(t, 4)
+	server.failRequest = 4
+	server.change = func() {
+		saveAccountLogin(t, server.URL, "john", time.Hour)
+	}
+	_, err := ExecuteCommand(
+		NewRootCmd(),
+		"delete", "--include-all-restarts", "-w", "analysis.1",
+	)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, expected := range []string{
+		"Deleted runs: #1\n",
+		"Failed runs: #1.1, #1.2\n",
+		"First error: database is busy\n",
+		"Last error: REANA server: " + server.URL,
+		"changed to another account",
+	} {
+		if strings.Count(err.Error(), expected) != 1 {
+			t.Errorf("expected one %q in %q", expected, err)
+		}
+	}
+	if len(server.tokens) != 4 {
+		t.Errorf("got %d API requests", len(server.tokens))
+	}
 }

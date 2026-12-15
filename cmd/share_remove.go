@@ -14,6 +14,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
@@ -114,16 +115,18 @@ func (o *shareRemoveOptions) run(cmd *cobra.Command) error {
 		_, err := api.Operations.UnshareWorkflow(shareRemoveParams, nil)
 
 		if err != nil {
-			err := errorhandler.HandleApiError(err)
 			unshareErrors = append(
 				unshareErrors,
 				fmt.Sprintf(
 					"Failed to unshare %s with %s: %s",
 					o.workflow,
 					user,
-					err.Error(),
+					errorhandler.HandleApiError(err),
 				),
 			)
+			if auth.IsAuthenticationError(err) {
+				break
+			}
 		} else {
 			unsharedUsers = append(unsharedUsers, user)
 		}
