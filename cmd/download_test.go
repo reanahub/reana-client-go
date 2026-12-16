@@ -349,3 +349,129 @@ func TestDownloadToStdoutKeepsDiagnosticsOnStderr(t *testing.T) {
 		)
 	}
 }
+
+func TestDownloadRejectsUnsafeServerFileName(t *testing.T) {
+	outputDir := t.TempDir()
+	outsideName := fmt.Sprintf("outside-%d.txt", os.Getpid())
+	outsidePath := filepath.Join(outputDir, "..", outsideName)
+	// The server returns a name with a parent-directory prefix.
+	serverFileName := "../" + outsideName
+
+	server := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/workflows/my_workflow/workspace/unusual.txt":
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Header().Set(
+					"Content-Disposition",
+					fmt.Sprintf(`attachment; filename="%s"`, serverFileName),
+				)
+				_, _ = w.Write([]byte("payload"))
+			default:
+				t.Errorf("Unexpected request: %s %s", r.Method, r.URL.Path)
+				http.NotFound(w, r)
+			}
+		},
+	))
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		viper.Reset()
+		server.Close()
+		_ = os.Remove(outsidePath)
+	})
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	rootCmd := NewRootCmd()
+	rootCmd.SetOut(&stdout)
+	rootCmd.SetErr(&stderr)
+	rootCmd.SetArgs([]string{
+		"download", "-t", "1234", "-w", "my_workflow",
+		"unusual.txt", "-o", outputDir,
+	})
+	err := rootCmd.Execute()
+
+	if !errors.Is(err, config.ErrEmpty) {
+		t.Fatalf("Expected aggregated download error, got %v", err)
+	}
+	combined := stdout.String() + stderr.String()
+	if !strings.Contains(combined, "could not be written: unsafe file name") {
+		t.Errorf("Expected unsafe file name error, got %q", combined)
+	}
+	if _, statErr := os.Stat(outsidePath); statErr == nil {
+		t.Errorf(
+			"Server-supplied name was written outside the output directory: %s",
+			outsidePath,
+		)
+	}
+}
+
+func TestDownloadContinuesAfterUnsafeServerFileName(t *testing.T) {
+	outputDir := t.TempDir()
+	outsidePath := filepath.Join(outputDir, "..", "outside.txt")
+
+	server := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/workflows/my_workflow/workspace/unusual.txt":
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Header().Set(
+					"Content-Disposition",
+					`attachment; filename="../outside.txt"`,
+				)
+				_, _ = w.Write([]byte("payload"))
+			case "/api/workflows/my_workflow/workspace/good.txt":
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Header().Set(
+					"Content-Disposition",
+					`attachment; filename="results/plot.png"`,
+				)
+				_, _ = w.Write([]byte("good"))
+			default:
+				t.Errorf("Unexpected request: %s %s", r.Method, r.URL.Path)
+				http.NotFound(w, r)
+			}
+		},
+	))
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		viper.Reset()
+		server.Close()
+		_ = os.Remove(outsidePath)
+	})
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	rootCmd := NewRootCmd()
+	rootCmd.SetOut(&stdout)
+	rootCmd.SetErr(&stderr)
+	rootCmd.SetArgs([]string{
+		"download", "-t", "1234", "-w", "my_workflow",
+		"unusual.txt", "good.txt", "-o", outputDir,
+	})
+	err := rootCmd.Execute()
+
+	if !errors.Is(err, config.ErrEmpty) {
+		t.Fatalf("Expected aggregated download error, got %v", err)
+	}
+	combined := stdout.String() + stderr.String()
+	if !strings.Contains(combined, "could not be written: unsafe file name") {
+		t.Errorf("Expected unsafe file name error, got %q", combined)
+	}
+	if _, statErr := os.Stat(outsidePath); statErr == nil {
+		t.Errorf(
+			"Server-supplied name was written outside the output directory: %s",
+			outsidePath,
+		)
+	}
+	// The safe nested file is still written despite the earlier rejection.
+	got, readErr := os.ReadFile(filepath.Join(outputDir, "results", "plot.png"))
+	if readErr != nil {
+		t.Fatalf("Expected nested file to be written: %v", readErr)
+	}
+	if string(got) != "good" {
+		t.Errorf("Nested file content = %q, want %q", got, "good")
+	}
+}

@@ -13,7 +13,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
@@ -224,8 +224,13 @@ func (o *downloadOptions) storeFileContent(
 	fileName string,
 	fileBuf *bytes.Buffer,
 ) error {
+	// make sure the server-supplied file name stays inside the output directory
+	if !fileutils.IsSafeDownloadFileName(fileName) {
+		return fmt.Errorf("unsafe file name")
+	}
+
 	// create a file
-	filePath := path.Join(o.outputPath, fileName)
+	filePath := filepath.Join(o.outputPath, fileName)
 	file, err := fileutils.CreateFile(filePath)
 	if err != nil {
 		return err
