@@ -8,6 +8,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reanahub/reana-client-go/client/operations"
 
@@ -294,5 +296,182 @@ func TestAPIClientBoundsControlResponses(t *testing.T) {
 	if err == nil ||
 		!strings.Contains(err.Error(), ErrResponseTooLarge.Error()) {
 		t.Fatalf("expected bounded response error, got %v", err)
+	}
+}
+
+// downloadWithIdleTimeout downloads a file from a fake server through the API
+// client, with no overall deadline and a short idle timeout.
+func downloadWithIdleTimeout(
+	t *testing.T,
+	timeout time.Duration,
+	handler http.HandlerFunc,
+) (string, error) {
+	t.Helper()
+	idleTimeout := responseIdleTimeout
+	responseIdleTimeout = timeout
+	t.Cleanup(func() { responseIdleTimeout = idleTimeout })
+	server := httptest.NewTLSServer(handler)
+	t.Cleanup(server.Close)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(viper.Reset)
+	savedTestServer(t, server.URL, false)
+
+	api, err := ApiClient("token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contents bytes.Buffer
+	params := operations.NewDownloadFileParams().
+		WithTimeout(0).
+		WithWorkflowIDOrName("analysis").
+		WithFileName("result.txt")
+	_, err = api.Operations.DownloadFile(params, nil, &contents)
+	return contents.String(), err
+}
+
+// stall blocks a fake server handler until the client gives up.
+func stall(r *http.Request) {
+	select {
+	case <-r.Context().Done():
+	case <-time.After(10 * time.Second):
+	}
+}
+
+func TestAPIClientFailsStalledResponses(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{
+			"before headers",
+			func(w http.ResponseWriter, r *http.Request) {
+				stall(r)
+			},
+		},
+		{
+			"during body",
+			func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("partial"))
+				w.(http.Flusher).Flush()
+				stall(r)
+			},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			started := time.Now()
+			_, err := downloadWithIdleTimeout(
+				t, 100*time.Millisecond, testCase.handler,
+			)
+			var stalledError *ResponseStalledError
+			if !errors.As(err, &stalledError) {
+				t.Fatalf("expected stalled response error, got %v", err)
+			}
+			if stalledError.Timeout != 100*time.Millisecond {
+				t.Errorf("unexpected stall timeout %s", stalledError.Timeout)
+			}
+			if elapsed := time.Since(started); elapsed > 5*time.Second {
+				t.Errorf("stalled response failed only after %s", elapsed)
+			}
+		})
+	}
+}
+
+func TestAPIClientAllowsSlowResponsesThatKeepSendingData(t *testing.T) {
+	// Each pause is shorter than the idle timeout, but the whole response
+	// takes several times longer.
+	contents, err := downloadWithIdleTimeout(
+		t,
+		200*time.Millisecond,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			for range 8 {
+				_, _ = w.Write([]byte("."))
+				w.(http.Flusher).Flush()
+				time.Sleep(80 * time.Millisecond)
+			}
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contents != "........" {
+		t.Fatalf("unexpected download contents %q", contents)
+	}
+}
+
+func TestAPIClientRestartsIdleTimeoutWhenHeadersArrive(t *testing.T) {
+	// Each wait is shorter than the idle timeout, but together they are
+	// longer, so the wait for the body must start again after the headers.
+	contents, err := downloadWithIdleTimeout(
+		t,
+		600*time.Millisecond,
+		func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(390 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			time.Sleep(390 * time.Millisecond)
+			_, _ = w.Write([]byte("complete"))
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contents != "complete" {
+		t.Fatalf("unexpected download contents %q", contents)
+	}
+}
+
+// dueWatchdog returns a watchdog whose wait has run out, so its timer callback
+// is due. Its own timer is far away and does not interfere with the test.
+func dueWatchdog(t *testing.T, parent context.Context) (*idleWatchdog, *bool) {
+	t.Helper()
+	cancelled := false
+	watchdog := newIdleWatchdog(parent, time.Hour, func() { cancelled = true })
+	t.Cleanup(watchdog.stop)
+	watchdog.deadline = time.Now().Add(-time.Second)
+	return watchdog, &cancelled
+}
+
+func TestIdleWatchdogCancelsWhenDue(t *testing.T) {
+	watchdog, cancelled := dueWatchdog(t, context.Background())
+	watchdog.fire()
+	var stalledError *ResponseStalledError
+	if !*cancelled ||
+		!errors.As(watchdog.explain(context.Canceled), &stalledError) {
+		t.Fatal("expected a due watchdog to cancel and report a stall")
+	}
+}
+
+func TestIdleWatchdogIgnoresTimerAfterProgress(t *testing.T) {
+	// Data arrives just as the timer fires.
+	watchdog, cancelled := dueWatchdog(t, context.Background())
+	watchdog.progress()
+	watchdog.fire()
+	if *cancelled {
+		t.Fatal("expected data that arrived in time to keep the request")
+	}
+}
+
+func TestIdleWatchdogDoesNotExpireAfterStop(t *testing.T) {
+	watchdog, cancelled := dueWatchdog(t, context.Background())
+	watchdog.stop()
+	watchdog.fire()
+	resetError := errors.New("connection reset by peer")
+	if *cancelled || watchdog.explain(resetError) != resetError {
+		t.Fatal("expected a stopped watchdog to keep the original error")
+	}
+}
+
+func TestIdleWatchdogKeepsErrorsOfEndedParentContext(t *testing.T) {
+	parent, cancelParent := context.WithCancel(context.Background())
+	cancelParent()
+	watchdog, _ := dueWatchdog(t, parent)
+	watchdog.fire()
+	if err := watchdog.explain(context.Canceled); err != context.Canceled {
+		t.Fatalf("expected the parent context error, got %v", err)
 	}
 }

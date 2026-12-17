@@ -15,10 +15,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 
+	httptransport "github.com/go-openapi/runtime/client"
 	"github.com/spf13/viper"
 )
 
@@ -186,6 +188,34 @@ func TestAPIFetcherMapsWorkflowResponses(t *testing.T) {
 	}
 	if string(download.Content) != "hello world" || download.IsArchive {
 		t.Errorf("unexpected download: %+v", download)
+	}
+}
+
+func TestAPIFetcherDownloadOutlastsDefaultRequestTimeout(t *testing.T) {
+	// The generated parameters copy go-openapi's default request timeout,
+	// so lowering it keeps a download that outlasts it quick to test.
+	defaultTimeout := httptransport.DefaultTimeout
+	httptransport.DefaultTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { httptransport.DefaultTimeout = defaultTimeout })
+	fetcher := newTestAPIFetcher(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			for _, chunk := range []string{"slow ", "but ", "complete"} {
+				_, _ = w.Write([]byte(chunk))
+				w.(http.Flusher).Flush()
+				time.Sleep(150 * time.Millisecond)
+			}
+		},
+	)
+
+	download, err := fetcher.Download("analysis.1", "result.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(download.Content) != "slow but complete" {
+		t.Errorf("unexpected download: %q", download.Content)
 	}
 }
 

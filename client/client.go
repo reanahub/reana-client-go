@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/reanahub/reana-client-go/client/operations"
@@ -35,6 +36,20 @@ const (
 	apiRequestTimeout   = 5 * time.Minute
 	maxAPIResponseBytes = 16 * 1024 * 1024
 )
+
+// responseIdleTimeout is the longest wait for the next data from the REANA
+// server on requests without an overall deadline, like the read timeout of
+// the Python client.
+var responseIdleTimeout = 5 * time.Minute
+
+// ResponseStalledError reports a REANA server that stopped sending a response.
+type ResponseStalledError struct {
+	Timeout time.Duration
+}
+
+func (err *ResponseStalledError) Error() string {
+	return fmt.Sprintf("REANA server sent no data for %s", err.Timeout)
+}
 
 // ErrResponseTooLarge identifies a bounded control-plane response overflow.
 var ErrResponseTooLarge = errors.New(
@@ -141,6 +156,134 @@ func (transport *boundedResponseTransport) RoundTrip(
 	return response, nil
 }
 
+// idleTimeoutTransport fails a request when the REANA server sends no data for
+// longer than the timeout, before or during the response body. Unlike a
+// deadline for the whole request, it lets slow transfers finish.
+type idleTimeoutTransport struct {
+	transport http.RoundTripper
+	timeout   time.Duration
+}
+
+func (transport *idleTimeoutTransport) RoundTrip(
+	request *http.Request,
+) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(request.Context())
+	watchdog := newIdleWatchdog(request.Context(), transport.timeout, cancel)
+	response, err := transport.transport.RoundTrip(request.WithContext(ctx))
+	if err != nil {
+		watchdog.stop()
+		cancel()
+		return nil, watchdog.explain(err)
+	}
+	// The response headers are data too, so the body gets a full timeout.
+	watchdog.progress()
+	response.Body = &idleTimeoutBody{
+		body:     response.Body,
+		watchdog: watchdog,
+		cancel:   cancel,
+	}
+	return response, nil
+}
+
+// idleWatchdog cancels a request that has received no data for too long.
+type idleWatchdog struct {
+	parent  context.Context
+	cancel  context.CancelFunc
+	timeout time.Duration
+	timer   *time.Timer
+
+	mutex    sync.Mutex
+	deadline time.Time
+	stopped  bool
+	expired  bool
+}
+
+func newIdleWatchdog(
+	parent context.Context,
+	timeout time.Duration,
+	cancel context.CancelFunc,
+) *idleWatchdog {
+	watchdog := &idleWatchdog{
+		parent:   parent,
+		cancel:   cancel,
+		timeout:  timeout,
+		deadline: time.Now().Add(timeout),
+	}
+	watchdog.timer = time.AfterFunc(timeout, watchdog.fire)
+	return watchdog
+}
+
+// fire cancels the request unless it was stopped or data arrived in the
+// meantime, which also covers a timer that fired just before progress.
+func (watchdog *idleWatchdog) fire() {
+	watchdog.mutex.Lock()
+	if watchdog.stopped || time.Now().Before(watchdog.deadline) {
+		watchdog.mutex.Unlock()
+		return
+	}
+	watchdog.expired = true
+	watchdog.mutex.Unlock()
+	watchdog.cancel()
+}
+
+// progress restarts the wait after data has arrived.
+func (watchdog *idleWatchdog) progress() {
+	watchdog.mutex.Lock()
+	defer watchdog.mutex.Unlock()
+	if watchdog.stopped || watchdog.expired {
+		return
+	}
+	// Set the deadline before restarting the timer, so that the timer never
+	// fires before the deadline.
+	watchdog.deadline = time.Now().Add(watchdog.timeout)
+	watchdog.timer.Reset(watchdog.timeout)
+}
+
+// stop ends the watchdog; it no longer expires afterwards.
+func (watchdog *idleWatchdog) stop() {
+	watchdog.mutex.Lock()
+	defer watchdog.mutex.Unlock()
+	watchdog.stopped = true
+	watchdog.timer.Stop()
+}
+
+// explain replaces the cancellation error of an expired watchdog, but keeps
+// the errors of a request whose own context has ended.
+func (watchdog *idleWatchdog) explain(err error) error {
+	watchdog.mutex.Lock()
+	expired := watchdog.expired
+	watchdog.mutex.Unlock()
+	if err != nil && expired && watchdog.parent.Err() == nil {
+		return &ResponseStalledError{Timeout: watchdog.timeout}
+	}
+	return err
+}
+
+type idleTimeoutBody struct {
+	body     io.ReadCloser
+	watchdog *idleWatchdog
+	cancel   context.CancelFunc
+}
+
+func (body *idleTimeoutBody) Read(buffer []byte) (int, error) {
+	read, err := body.body.Read(buffer)
+	if read > 0 {
+		body.watchdog.progress()
+	}
+	if err == io.EOF {
+		body.watchdog.stop()
+		return read, err
+	}
+	return read, body.watchdog.explain(err)
+}
+
+func (body *idleTimeoutBody) Close() error {
+	body.watchdog.stop()
+	err := body.body.Close()
+	body.cancel()
+	return err
+}
+
 // AuthenticatedClient combines the generated API with authentication helpers.
 type AuthenticatedClient struct {
 	*API
@@ -168,6 +311,8 @@ func validateBearerTransportURL(u *url.URL) error {
 }
 
 // ApiClient provides an uncapped API client used for ordinary REANA operations.
+// Requests have no overall deadline unless their parameters set one, but fail
+// when the server sends no data for responseIdleTimeout.
 func ApiClient(tokens ...string) (*AuthenticatedClient, error) {
 	return newAPIClient(tokenOverride(tokens), 0, false)
 }
@@ -289,6 +434,12 @@ func newAPIClient(
 	}
 
 	var transport http.RoundTripper = httpClient.Transport
+	if requestTimeout == 0 {
+		transport = &idleTimeoutTransport{
+			transport: transport,
+			timeout:   responseIdleTimeout,
+		}
+	}
 	if boundResponses {
 		transport = &boundedResponseTransport{
 			transport: &knownLengthMultipartTransport{transport: transport},

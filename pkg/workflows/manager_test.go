@@ -29,6 +29,7 @@ import (
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 
+	httptransport "github.com/go-openapi/runtime/client"
 	"github.com/spf13/viper"
 )
 
@@ -437,6 +438,53 @@ func TestDownloadFileAllowsLargeResponses(t *testing.T) {
 					len(payload),
 					contents.Len(),
 				)
+			}
+		})
+	}
+}
+
+func TestDownloadFileOutlastsDefaultRequestTimeout(t *testing.T) {
+	// The generated parameters copy go-openapi's default request timeout,
+	// so lowering it keeps a download that outlasts it quick to test.
+	defaultTimeout := httptransport.DefaultTimeout
+	httptransport.DefaultTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { httptransport.DefaultTimeout = defaultTimeout })
+
+	for _, testCase := range []struct {
+		name          string
+		responseDelay time.Duration
+		chunkDelay    time.Duration
+	}{
+		{"slow response", 300 * time.Millisecond, 0},
+		{"slow body", 0, 150 * time.Millisecond},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			useWorkflowServer(
+				t,
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					time.Sleep(testCase.responseDelay)
+					w.Header().Set(
+						"Content-Disposition",
+						`attachment; filename="result.txt"`,
+					)
+					w.Header().Set("Content-Type", "application/octet-stream")
+					w.WriteHeader(http.StatusOK)
+					for _, chunk := range []string{"slow ", "but ", "complete"} {
+						_, _ = w.Write([]byte(chunk))
+						w.(http.Flusher).Flush()
+						time.Sleep(testCase.chunkDelay)
+					}
+				}),
+			)
+
+			_, contents, _, err := DownloadFile(
+				"token", "analysis", "result.txt",
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if contents.String() != "slow but complete" {
+				t.Fatalf("unexpected download contents %q", contents.String())
 			}
 		})
 	}

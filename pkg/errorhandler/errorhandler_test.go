@@ -18,7 +18,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 
 	"github.com/spf13/viper"
@@ -51,6 +53,7 @@ func TestHandleApiError(t *testing.T) {
 		Payload: &struct{ Message *string }{Message: &pointerMessage},
 	}
 	otherError := errors.New("other Error")
+	stalledError := &client.ResponseStalledError{Timeout: 5 * time.Minute}
 
 	tests := map[string]struct {
 		arg  error
@@ -71,6 +74,18 @@ func TestHandleApiError(t *testing.T) {
 		"other error": {
 			arg:  otherError,
 			want: otherError.Error(),
+		},
+		"response stalled before headers": {
+			arg: &url.Error{
+				Op:  "Get",
+				URL: serverURL + "/api/workflows/analysis/workspace/result.txt",
+				Err: stalledError,
+			},
+			want: "REANA server sent no data for 5m0s",
+		},
+		"response stalled during body": {
+			arg:  fmt.Errorf("cannot read response: %w", stalledError),
+			want: "REANA server sent no data for 5m0s",
 		},
 	}
 	for name, test := range tests {

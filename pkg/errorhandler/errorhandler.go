@@ -26,6 +26,10 @@ func HandleApiError(err error) error {
 	if errors.Is(err, client.ErrResponseTooLarge) {
 		return client.ErrResponseTooLarge
 	}
+	var stalledError *client.ResponseStalledError
+	if errors.As(err, &stalledError) {
+		return stalledError
+	}
 	var authenticationError *auth.AuthenticationError
 	if errors.As(err, &authenticationError) {
 		return err
