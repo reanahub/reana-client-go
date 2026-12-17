@@ -237,9 +237,7 @@ func DownloadFile(
 	token, workflow, fileName string,
 ) (string, *bytes.Buffer, bool, error) {
 	fileBuf := new(bytes.Buffer)
-	// A download may take as long as data keeps arriving; the API client
-	// fails it when the server stops sending.
-	downloadParams := operations.NewDownloadFileParams().WithTimeout(0)
+	downloadParams := operations.NewDownloadFileParams()
 	downloadParams.SetWorkflowIDOrName(workflow)
 	downloadParams.SetFileName(fileName)
 

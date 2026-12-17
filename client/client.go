@@ -32,14 +32,11 @@ import (
 	httptransport "github.com/go-openapi/runtime/client"
 )
 
-const (
-	apiRequestTimeout   = 5 * time.Minute
-	maxAPIResponseBytes = 16 * 1024 * 1024
-)
+const maxAPIResponseBytes = 16 * 1024 * 1024
 
 // responseIdleTimeout is the longest wait for the next data from the REANA
-// server on requests without an overall deadline, like the read timeout of
-// the Python client.
+// server. API requests have no overall deadline, like those of the Python
+// client, whose read timeout has the same value.
 var responseIdleTimeout = 5 * time.Minute
 
 // ResponseStalledError reports a REANA server that stopped sending a response.
@@ -48,7 +45,24 @@ type ResponseStalledError struct {
 }
 
 func (err *ResponseStalledError) Error() string {
-	return fmt.Sprintf("REANA server sent no data for %s", err.Timeout)
+	return "REANA server sent no data for " + describeDuration(err.Timeout)
+}
+
+// describeDuration spells whole minutes and seconds out for users.
+func describeDuration(duration time.Duration) string {
+	for _, unit := range []struct {
+		length time.Duration
+		name   string
+	}{{time.Minute, "minute"}, {time.Second, "second"}} {
+		if duration >= unit.length && duration%unit.length == 0 {
+			count := int64(duration / unit.length)
+			if count == 1 {
+				return "1 " + unit.name
+			}
+			return fmt.Sprintf("%d %ss", count, unit.name)
+		}
+	}
+	return duration.String()
 }
 
 // ErrResponseTooLarge identifies a bounded control-plane response overflow.
@@ -169,7 +183,28 @@ func (transport *idleTimeoutTransport) RoundTrip(
 ) (*http.Response, error) {
 	ctx, cancel := context.WithCancel(request.Context())
 	watchdog := newIdleWatchdog(request.Context(), transport.timeout, cancel)
-	response, err := transport.transport.RoundTrip(request.WithContext(ctx))
+	outgoing := request.WithContext(ctx)
+	// Sending a large request body, such as a workflow specification bundle,
+	// keeps the request alive as well.
+	if request.Body != nil && request.Body != http.NoBody {
+		outgoing.Body = &idleTimeoutRequestBody{
+			ReadCloser: request.Body,
+			watchdog:   watchdog,
+		}
+		if request.GetBody != nil {
+			outgoing.GetBody = func() (io.ReadCloser, error) {
+				body, err := request.GetBody()
+				if err != nil {
+					return nil, err
+				}
+				return &idleTimeoutRequestBody{
+					ReadCloser: body,
+					watchdog:   watchdog,
+				}, nil
+			}
+		}
+	}
+	response, err := transport.transport.RoundTrip(outgoing)
 	if err != nil {
 		watchdog.stop()
 		cancel()
@@ -259,6 +294,20 @@ func (watchdog *idleWatchdog) explain(err error) error {
 	return err
 }
 
+// idleTimeoutRequestBody counts request data read for sending as progress.
+type idleTimeoutRequestBody struct {
+	io.ReadCloser
+	watchdog *idleWatchdog
+}
+
+func (body *idleTimeoutRequestBody) Read(buffer []byte) (int, error) {
+	read, err := body.ReadCloser.Read(buffer)
+	if read > 0 {
+		body.watchdog.progress()
+	}
+	return read, err
+}
+
 type idleTimeoutBody struct {
 	body     io.ReadCloser
 	watchdog *idleWatchdog
@@ -311,15 +360,18 @@ func validateBearerTransportURL(u *url.URL) error {
 }
 
 // ApiClient provides an uncapped API client used for ordinary REANA operations.
-// Requests have no overall deadline unless their parameters set one, but fail
-// when the server sends no data for responseIdleTimeout.
+//
+// Requests made through either API client have no overall deadline, but fail
+// when the server sends no data for responseIdleTimeout. The per-request
+// timeouts of the generated operation parameters are ignored; set a deadline
+// on the request context instead.
 func ApiClient(tokens ...string) (*AuthenticatedClient, error) {
-	return newAPIClient(tokenOverride(tokens), 0, false)
+	return newAPIClient(tokenOverride(tokens), false)
 }
 
 // ControlAPIClient provides a bounded client for small control-plane responses.
 func ControlAPIClient(tokens ...string) (*AuthenticatedClient, error) {
-	return newAPIClient(tokenOverride(tokens), apiRequestTimeout, true)
+	return newAPIClient(tokenOverride(tokens), true)
 }
 
 func tokenOverride(tokens []string) string {
@@ -368,8 +420,8 @@ func AccessToken(ctx context.Context, token string) (string, error) {
 }
 
 // StreamingHTTPClient returns a client for large raw request bodies and bounded
-// control-plane responses. It has no whole-request deadline, but bounds the
-// wait for response headers after the body has been transmitted.
+// control-plane responses. Like the API clients, it has no whole-request
+// deadline, but fails when the server sends no data for responseIdleTimeout.
 func StreamingHTTPClient() (*http.Client, *url.URL, error) {
 	normalized, err := auth.NormalizeServerURL(viper.GetString("server-url"))
 	if err != nil {
@@ -386,23 +438,22 @@ func StreamingHTTPClient() (*http.Client, *url.URL, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	httpClient, err := manager.NewStreamingHTTPClient(
-		normalized,
-		apiRequestTimeout,
-	)
+	httpClient, err := manager.NewHTTPClient(normalized)
 	if err != nil {
 		return nil, nil, err
 	}
 	httpClient.Timeout = 0
 	httpClient.Transport = &boundedResponseTransport{
-		transport: httpClient.Transport,
+		transport: &idleTimeoutTransport{
+			transport: httpClient.Transport,
+			timeout:   responseIdleTimeout,
+		},
 	}
 	return httpClient, u, nil
 }
 
 func newAPIClient(
 	token string,
-	requestTimeout time.Duration,
 	boundResponses bool,
 ) (*AuthenticatedClient, error) {
 	// parse REANA server URL
@@ -433,19 +484,16 @@ func newAPIClient(
 		return manager.CommandAccessToken(ctx, normalized)
 	}
 
-	var transport http.RoundTripper = httpClient.Transport
-	if requestTimeout == 0 {
-		transport = &idleTimeoutTransport{
-			transport: transport,
-			timeout:   responseIdleTimeout,
-		}
+	var transport http.RoundTripper = &idleTimeoutTransport{
+		transport: httpClient.Transport,
+		timeout:   responseIdleTimeout,
 	}
 	if boundResponses {
 		transport = &boundedResponseTransport{
 			transport: &knownLengthMultipartTransport{transport: transport},
 		}
 	}
-	httpClient.Timeout = requestTimeout
+	httpClient.Timeout = 0
 	httpClient.Transport = transport
 	apiTransport := httptransport.NewWithClient(
 		u.Host,
@@ -473,9 +521,37 @@ func newAPIClient(
 	log.Info("Connecting to ", normalized)
 
 	return &AuthenticatedClient{
-		API:        New(apiTransport, strfmt.Default),
+		API: New(
+			&untimedOperationTransport{transport: apiTransport},
+			strfmt.Default,
+		),
 		httpClient: httpClient,
 	}, nil
+}
+
+// untimedOperationTransport clears the per-request timeout that generated
+// operation parameters copy from httptransport.DefaultTimeout (30 seconds),
+// so that requests may last as long as the server keeps sending data.
+type untimedOperationTransport struct {
+	transport runtime.ClientTransport
+}
+
+func (transport *untimedOperationTransport) Submit(
+	operation *runtime.ClientOperation,
+) (any, error) {
+	untimed := *operation
+	params := operation.Params
+	untimed.Params = runtime.ClientRequestWriterFunc(
+		func(request runtime.ClientRequest, registry strfmt.Registry) error {
+			if params != nil {
+				if err := params.WriteToRequest(request, registry); err != nil {
+					return err
+				}
+			}
+			return request.SetTimeout(0)
+		},
+	)
+	return transport.transport.Submit(&untimed)
 }
 
 // GetInteractiveSessionSecret fetches the short-lived secret used in an

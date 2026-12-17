@@ -176,14 +176,6 @@ func TestManagerSharesAPIConnections(t *testing.T) {
 	if shared(manager.NewHTTPClient("https://other.example.org")) == first {
 		t.Error("clients of different servers share connections")
 	}
-	streaming := shared(manager.NewStreamingHTTPClient(
-		"https://reana.example.org", time.Minute,
-	))
-	if streaming == first ||
-		streaming.current.ResponseHeaderTimeout != time.Minute ||
-		first.current.ResponseHeaderTimeout != 0 {
-		t.Error("clients with different timeouts share connections")
-	}
 	// Commands that follow a workflow use a new connection for every check.
 	interval := time.Duration(config.CheckInterval) * time.Second
 	if idle := first.current.IdleConnTimeout; idle <= 0 || idle >= interval {

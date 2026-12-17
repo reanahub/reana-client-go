@@ -8,8 +8,12 @@ package cmd
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
 
 	"github.com/spf13/viper"
@@ -56,5 +60,20 @@ func TestUnreachableServer(t *testing.T) {
 			"Expected server not found error, instead got '%s'",
 			err.Error(),
 		)
+	}
+}
+
+func TestPingErrorReportsStalledServer(t *testing.T) {
+	err := pingError("https://reana.example", &url.Error{
+		Op:  "Get",
+		URL: "https://reana.example/api/you",
+		Err: &client.ResponseStalledError{Timeout: 5 * time.Minute},
+	})
+	want := "REANA server sent no data for 5 minutes"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected %q, got %v", want, err)
+	}
+	if strings.Contains(err.Error(), "Could not connect") {
+		t.Fatalf("stalled server reported as connection failure: %v", err)
 	}
 }

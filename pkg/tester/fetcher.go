@@ -179,9 +179,7 @@ func (f *APIFetcher) Download(
 	fileName string,
 ) (DownloadedFile, error) {
 	var content bytes.Buffer
-	// A download may take as long as data keeps arriving; the API client
-	// fails it when the server stops sending.
-	params := operations.NewDownloadFileParams().WithTimeout(0)
+	params := operations.NewDownloadFileParams()
 	params.SetWorkflowIDOrName(workflow)
 	params.SetFileName(fileName)
 	response, err := f.api.Operations.DownloadFile(params, nil, &content)

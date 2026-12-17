@@ -178,9 +178,7 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 
 	// --environments requests offline image-tag checks and runtime identities;
 	// --pull's deep checks run locally below using those identities.
-	params := operations.NewValidateWorkflowSpecificationParamsWithTimeout(
-		controlOperationTimeout,
-	)
+	params := operations.NewValidateWorkflowSpecificationParams()
 	params.SetBundle(bundle)
 	if o.environments {
 		params.SetEnvironments(&o.environments)

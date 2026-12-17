@@ -175,9 +175,7 @@ func (o *restartOptions) run(cmd *cobra.Command) error {
 		if marshalErr != nil {
 			return marshalErr
 		}
-		restartParams := operations.NewRestartWorkflowParamsWithTimeout(
-			controlOperationTimeout,
-		)
+		restartParams := operations.NewRestartWorkflowParams()
 		restartParams.SetWorkflowIDOrName(o.workflow)
 		restartParams.SetReplacement(replacement)
 		parametersJSON := string(parameters)
@@ -198,9 +196,7 @@ func (o *restartOptions) run(cmd *cobra.Command) error {
 		}
 		currentStatus = restartResp.Payload.Status
 	} else {
-		startParams := operations.NewStartWorkflowParamsWithTimeout(
-			controlOperationTimeout,
-		)
+		startParams := operations.NewStartWorkflowParams()
 		startParams.SetWorkflowIDOrName(o.workflow)
 		startParams.SetParameters(operations.StartWorkflowBody{
 			InputParameters:    o.parameters,

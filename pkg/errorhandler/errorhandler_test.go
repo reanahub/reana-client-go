@@ -81,11 +81,11 @@ func TestHandleApiError(t *testing.T) {
 				URL: serverURL + "/api/workflows/analysis/workspace/result.txt",
 				Err: stalledError,
 			},
-			want: "REANA server sent no data for 5m0s",
+			want: "REANA server sent no data for 5 minutes",
 		},
 		"response stalled during body": {
 			arg:  fmt.Errorf("cannot read response: %w", stalledError),
-			want: "REANA server sent no data for 5m0s",
+			want: "REANA server sent no data for 5 minutes",
 		},
 	}
 	for name, test := range tests {

@@ -245,9 +245,16 @@ func TestAPIClientDisablesGoOpenAPIDumpsAtDebugLevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transport, ok := api.Transport.(*httptransport.Runtime)
+	untimed, ok := api.Transport.(*untimedOperationTransport)
 	if !ok {
-		t.Fatalf("transport type = %T, want *client.Runtime", api.Transport)
+		t.Fatalf(
+			"transport type = %T, want *untimedOperationTransport",
+			api.Transport,
+		)
+	}
+	transport, ok := untimed.transport.(*httptransport.Runtime)
+	if !ok {
+		t.Fatalf("transport type = %T, want *client.Runtime", untimed.transport)
 	}
 	if transport.Debug {
 		t.Fatal("go-openapi request dumping is enabled")
@@ -283,15 +290,20 @@ func TestStreamingHTTPClientReturnsBoundedClientWithNoTimeout(t *testing.T) {
 			httpClient.Transport,
 		)
 	}
-	shared, err := manager.NewStreamingHTTPClient(
-		"https://reana.example",
-		apiRequestTimeout,
-	)
+	idle, ok := transport.transport.(*idleTimeoutTransport)
+	if !ok {
+		t.Fatalf(
+			"transport type = %T, want *idleTimeoutTransport",
+			transport.transport,
+		)
+	}
+	shared, err := manager.NewHTTPClient("https://reana.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if transport.transport != shared.Transport {
-		t.Fatalf("transport does not wait %v for a response", apiRequestTimeout)
+	if idle.transport != shared.Transport ||
+		idle.timeout != responseIdleTimeout {
+		t.Fatal("uploads do not share the API transport and idle timeout")
 	}
 }
 
@@ -350,5 +362,20 @@ func TestGetInteractiveSessionSecret(t *testing.T) {
 	}
 	if secret != "short-lived+/=" {
 		t.Fatalf("session secret = %q, want %q", secret, "short-lived+/=")
+	}
+}
+
+func TestResponseStalledErrorSpellsTimeoutOut(t *testing.T) {
+	for timeout, want := range map[time.Duration]string{
+		5 * time.Minute:        "5 minutes",
+		time.Minute:            "1 minute",
+		90 * time.Second:       "90 seconds",
+		time.Second:            "1 second",
+		100 * time.Millisecond: "100ms",
+	} {
+		err := &ResponseStalledError{Timeout: timeout}
+		if got := err.Error(); got != "REANA server sent no data for "+want {
+			t.Errorf("%s: got %q", timeout, got)
+		}
 	}
 }

@@ -128,9 +128,7 @@ func (o *startOptions) run(cmd *cobra.Command) error {
 		}
 	}
 
-	startParams := operations.NewStartWorkflowParamsWithTimeout(
-		controlOperationTimeout,
-	)
+	startParams := operations.NewStartWorkflowParams()
 	startParams.SetWorkflowIDOrName(o.workflow)
 	startParams.SetParameters(operations.StartWorkflowBody{
 		InputParameters:    o.parameters,

@@ -29,9 +29,7 @@ const workflowSpecificationBundlesCapability = "workflow-specification-bundles-v
 // before gathering, archiving or uploading anything, so an incompatible pairing
 // fails with an actionable message instead of a wire-level error mid-transfer.
 func requireSpecificationBundleSupport(api *client.API) error {
-	response, err := api.Operations.Ping(operations.NewPingParamsWithTimeout(
-		controlOperationTimeout,
-	))
+	response, err := api.Operations.Ping(operations.NewPingParams())
 	if err != nil {
 		return fmt.Errorf("could not check REANA server capabilities: %w", err)
 	}

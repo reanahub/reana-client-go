@@ -299,13 +299,20 @@ func TestAPIClientBoundsControlResponses(t *testing.T) {
 	}
 }
 
-// downloadWithIdleTimeout downloads a file from a fake server through the API
-// client, with no overall deadline and a short idle timeout.
-func downloadWithIdleTimeout(
+type clientConstructor func(...string) (*AuthenticatedClient, error)
+
+// apiClients are both REANA API clients, which share the idle timeout.
+var apiClients = map[string]clientConstructor{
+	"ApiClient":        ApiClient,
+	"ControlAPIClient": ControlAPIClient,
+}
+
+func idleTimeoutTestClient(
 	t *testing.T,
+	newClient clientConstructor,
 	timeout time.Duration,
 	handler http.HandlerFunc,
-) (string, error) {
+) *AuthenticatedClient {
 	t.Helper()
 	idleTimeout := responseIdleTimeout
 	responseIdleTimeout = timeout
@@ -316,20 +323,36 @@ func downloadWithIdleTimeout(
 	t.Cleanup(viper.Reset)
 	savedTestServer(t, server.URL, false)
 
-	api, err := ApiClient("token")
+	api, err := newClient("token")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return api
+}
+
+func download(
+	api *AuthenticatedClient,
+	params *operations.DownloadFileParams,
+) (string, error) {
 	var contents bytes.Buffer
-	params := operations.NewDownloadFileParams().
-		WithTimeout(0).
-		WithWorkflowIDOrName("analysis").
-		WithFileName("result.txt")
-	_, err = api.Operations.DownloadFile(params, nil, &contents)
+	params.SetWorkflowIDOrName("analysis")
+	params.SetFileName("result.txt")
+	_, err := api.Operations.DownloadFile(params, nil, &contents)
 	return contents.String(), err
 }
 
-// stall blocks a fake server handler until the client gives up.
+// downloadWithIdleTimeout downloads a file from a fake server through the API
+// client, with no overall deadline and a short idle timeout.
+func downloadWithIdleTimeout(
+	t *testing.T,
+	timeout time.Duration,
+	handler http.HandlerFunc,
+) (string, error) {
+	t.Helper()
+	api := idleTimeoutTestClient(t, ApiClient, timeout, handler)
+	return download(api, operations.NewDownloadFileParams())
+}
+
 func stall(r *http.Request) {
 	select {
 	case <-r.Context().Done():
@@ -359,22 +382,190 @@ func TestAPIClientFailsStalledResponses(t *testing.T) {
 			},
 		},
 	} {
+		for clientName, newClient := range apiClients {
+			t.Run(clientName+" "+testCase.name, func(t *testing.T) {
+				api := idleTimeoutTestClient(
+					t, newClient, 100*time.Millisecond, testCase.handler,
+				)
+				started := time.Now()
+				_, err := download(api, operations.NewDownloadFileParams())
+				var stalledError *ResponseStalledError
+				if !errors.As(err, &stalledError) {
+					t.Fatalf("expected stalled response error, got %v", err)
+				}
+				if stalledError.Timeout != 100*time.Millisecond {
+					t.Errorf(
+						"unexpected stall timeout %s",
+						stalledError.Timeout,
+					)
+				}
+				if elapsed := time.Since(started); elapsed > 5*time.Second {
+					t.Errorf("stalled response failed only after %s", elapsed)
+				}
+			})
+		}
+	}
+}
+
+func TestStreamingHTTPClientFailsStalledUploads(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{
+			"before headers",
+			func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				stall(r)
+			},
+		},
+		{
+			"during body",
+			func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"message":`))
+				w.(http.Flusher).Flush()
+				stall(r)
+			},
+		},
+	} {
 		t.Run(testCase.name, func(t *testing.T) {
+			idleTimeout := responseIdleTimeout
+			responseIdleTimeout = 100 * time.Millisecond
+			t.Cleanup(func() { responseIdleTimeout = idleTimeout })
+			server := httptest.NewTLSServer(testCase.handler)
+			t.Cleanup(server.Close)
+			viper.Set("server-url", server.URL)
+			t.Cleanup(viper.Reset)
+			savedTestServer(t, server.URL, false)
+
+			httpClient, serverURL, err := StreamingHTTPClient()
+			if err != nil {
+				t.Fatal(err)
+			}
 			started := time.Now()
-			_, err := downloadWithIdleTimeout(
-				t, 100*time.Millisecond, testCase.handler,
+			response, err := httpClient.Post(
+				serverURL.String()+"/api/workflows/analysis/workspace",
+				"application/octet-stream",
+				strings.NewReader("contents"),
 			)
+			if err == nil {
+				_, err = io.ReadAll(response.Body)
+				response.Body.Close()
+			}
 			var stalledError *ResponseStalledError
 			if !errors.As(err, &stalledError) {
 				t.Fatalf("expected stalled response error, got %v", err)
 			}
-			if stalledError.Timeout != 100*time.Millisecond {
-				t.Errorf("unexpected stall timeout %s", stalledError.Timeout)
-			}
 			if elapsed := time.Since(started); elapsed > 5*time.Second {
-				t.Errorf("stalled response failed only after %s", elapsed)
+				t.Errorf("stalled upload failed only after %s", elapsed)
 			}
 		})
+	}
+}
+
+func TestAPIClientsHaveNoOverallDeadline(t *testing.T) {
+	setServerURL(t, "https://reana.example")
+	for clientName, newClient := range apiClients {
+		api, err := newClient("token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if api.httpClient.Timeout != 0 {
+			t.Errorf(
+				"%s has an overall deadline of %s",
+				clientName,
+				api.httpClient.Timeout,
+			)
+		}
+	}
+}
+
+func TestAPIClientsIgnoreGeneratedRequestTimeouts(t *testing.T) {
+	for clientName, newClient := range apiClients {
+		t.Run(clientName, func(t *testing.T) {
+			api := idleTimeoutTestClient(
+				t,
+				newClient,
+				time.Minute,
+				func(w http.ResponseWriter, r *http.Request) {
+					time.Sleep(200 * time.Millisecond)
+					w.Header().Set("Content-Type", "application/octet-stream")
+					_, _ = w.Write([]byte("complete"))
+				},
+			)
+			contents, err := download(
+				api,
+				operations.NewDownloadFileParams().
+					WithTimeout(20*time.Millisecond),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if contents != "complete" {
+				t.Fatalf("unexpected download contents %q", contents)
+			}
+		})
+	}
+}
+
+// slowReader returns one byte at a time, each after a pause.
+type slowReader struct {
+	remaining int
+	pause     time.Duration
+}
+
+func (reader *slowReader) Read(buffer []byte) (int, error) {
+	if reader.remaining == 0 {
+		return 0, io.EOF
+	}
+	time.Sleep(reader.pause)
+	reader.remaining--
+	buffer[0] = '.'
+	return 1, nil
+}
+
+func TestIdleTimeoutTransportCountsRequestBodyAsProgress(t *testing.T) {
+	// Each pause is shorter than the idle timeout, but sending the whole
+	// request body takes several times longer.
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write(body)
+		}),
+	)
+	defer server.Close()
+	httpClient := &http.Client{
+		Transport: &idleTimeoutTransport{
+			transport: http.DefaultTransport,
+			timeout:   300 * time.Millisecond,
+		},
+	}
+	request, err := http.NewRequest(
+		http.MethodPost,
+		server.URL,
+		&slowReader{remaining: 6, pause: 100 * time.Millisecond},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := httpClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "......" {
+		t.Fatalf("unexpected response %q", body)
 	}
 }
 

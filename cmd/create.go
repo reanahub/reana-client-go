@@ -152,9 +152,7 @@ func (o *createOptions) create(cmd *cobra.Command) (string, error) {
 	}
 	defer func() { _ = bundle.Close() }()
 
-	params := operations.NewCreateWorkflowParamsWithTimeout(
-		controlOperationTimeout,
-	)
+	params := operations.NewCreateWorkflowParams()
 	params.SetBundle(bundle)
 	params.SetWorkflowName(o.name)
 	okResponse, createdResponse, err := api.Operations.CreateWorkflow(

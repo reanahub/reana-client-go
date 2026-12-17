@@ -69,15 +69,7 @@ func (o *pingOptions) run(cmd *cobra.Command) error {
 	}
 	pingResp, err := api.Operations.GetYou(pingParams, nil)
 	if err != nil {
-		var transportError *url.Error
-		if errors.As(err, &transportError) {
-			return auth.ConnectionError(o.serverURL, o.serverURL, err)
-		}
-		return auth.ForServer(
-			o.serverURL,
-			"saved login",
-			errorhandler.HandleApiError(err),
-		)
+		return pingError(o.serverURL, err)
 	}
 
 	status, err := client.TLSStatus()
@@ -94,4 +86,18 @@ func (o *pingOptions) run(cmd *cobra.Command) error {
 	cmd.Println(response)
 
 	return nil
+}
+
+// pingError explains why the REANA server could not be pinged.
+func pingError(serverURL string, err error) error {
+	var stalledError *client.ResponseStalledError
+	var transportError *url.Error
+	if !errors.As(err, &stalledError) && errors.As(err, &transportError) {
+		return auth.ConnectionError(serverURL, serverURL, err)
+	}
+	return auth.ForServer(
+		serverURL,
+		"saved login",
+		errorhandler.HandleApiError(err),
+	)
 }

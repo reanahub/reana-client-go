@@ -250,23 +250,13 @@ func (body *apiResponseBody) Read(buffer []byte) (int, error) {
 
 // apiClientKey identifies API clients that can share their connections.
 type apiClientKey struct {
-	serverURL             string
-	responseHeaderTimeout time.Duration
+	serverURL string
 }
 
 // NewHTTPClient returns an API client using this invocation's resolved policy.
 // Clients for the same server share their connections.
 func (m *Manager) NewHTTPClient(serverURL string) (*http.Client, error) {
 	return m.apiClient(apiClientKey{serverURL: serverURL})
-}
-
-// NewStreamingHTTPClient is like NewHTTPClient, but limits the time to wait for
-// a response after the request was sent.
-func (m *Manager) NewStreamingHTTPClient(
-	serverURL string,
-	responseHeaderTimeout time.Duration,
-) (*http.Client, error) {
-	return m.apiClient(apiClientKey{serverURL, responseHeaderTimeout})
 }
 
 func (m *Manager) apiClient(key apiClientKey) (*http.Client, error) {
@@ -285,7 +275,6 @@ func (m *Manager) apiClient(key apiClientKey) (*http.Client, error) {
 			return nil, errors.New("unexpected REANA HTTP transport")
 		}
 		transport.IdleConnTimeout = apiIdleTimeout
-		transport.ResponseHeaderTimeout = key.responseHeaderTimeout
 		client.Transport = &apiTransport{current: transport}
 		if m.apiClients == nil {
 			m.apiClients = make(map[apiClientKey]*http.Client)

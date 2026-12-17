@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spf13/viper"
 )
@@ -54,30 +53,6 @@ func TestControlCommandsBoundResponses(t *testing.T) {
 				arguments[0],
 				err,
 			)
-		}
-	}
-}
-
-func TestControlCommandsHaveOperationTimeout(t *testing.T) {
-	server := httptest.NewTLSServer(
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			time.Sleep(100 * time.Millisecond)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{}`))
-		}),
-	)
-	defer server.Close()
-	savedTestServer(t, server.URL, false)
-	viper.Set("server-url", server.URL)
-	t.Cleanup(viper.Reset)
-	previousTimeout := controlOperationTimeout
-	controlOperationTimeout = 10 * time.Millisecond
-	t.Cleanup(func() { controlOperationTimeout = previousTimeout })
-
-	for _, arguments := range controlCommandArguments(t) {
-		_, err := ExecuteCommand(NewRootCmd(), arguments...)
-		if err == nil {
-			t.Fatalf("%s did not time out", arguments[0])
 		}
 	}
 }

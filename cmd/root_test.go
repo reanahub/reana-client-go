@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	httptransport "github.com/go-openapi/runtime/client"
+
 	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
 	"github.com/reanahub/reana-client-go/pkg/validator"
@@ -56,6 +58,7 @@ type TestCmdParams struct {
 	unwanted        []string
 	wantError       bool
 	serverURL       string
+	responseDelay   time.Duration
 }
 
 type ServerResponse struct {
@@ -144,6 +147,7 @@ func testCmdRun(t *testing.T, p TestCmdParams) {
 				)
 				return
 			}
+			time.Sleep(p.responseDelay)
 			res, validPath := p.serverResponses[r.URL.Path]
 			if validPath {
 				for name, expected := range res.expectedQueryParams {
@@ -736,5 +740,81 @@ func TestExplicitTokenDoesNotDependOnSavedLogin(t *testing.T) {
 		if token != explicitToken {
 			t.Errorf("request with unexpected token %q", token)
 		}
+	}
+}
+
+func TestCommandsOutlastDefaultRequestTimeout(t *testing.T) {
+	defaultTimeout := httptransport.DefaultTimeout
+	httptransport.DefaultTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { httptransport.DefaultTimeout = defaultTimeout })
+
+	workflowName := "my_workflow"
+	tests := map[string]TestCmdParams{
+		"ping": {
+			cmd: "ping",
+			serverResponses: map[string]ServerResponse{
+				pingServerPath: {
+					statusCode:   http.StatusOK,
+					responseFile: "ping.json",
+				},
+			},
+		},
+		"list": {
+			cmd: "list",
+			serverResponses: map[string]ServerResponse{
+				listServerPath: {
+					statusCode:   http.StatusOK,
+					responseFile: "list.json",
+				},
+			},
+		},
+		"ls": {
+			cmd: "ls",
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(lsPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "ls_complete.json",
+				},
+			},
+			args: []string{"-w", workflowName},
+		},
+		"status": {
+			cmd: "status",
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args: []string{"-w", workflowName},
+		},
+		"du": {
+			cmd: "du",
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(duPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "du_regular_files.json",
+				},
+			},
+			args: []string{"-w", workflowName},
+		},
+		"start": {
+			cmd: "start",
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(startPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "start_success.json",
+				},
+			},
+			args:     []string{"-w", workflowName},
+			expected: []string{workflowName + " is running"},
+		},
+	}
+
+	for name, params := range tests {
+		t.Run(name, func(t *testing.T) {
+			params.responseDelay = 200 * time.Millisecond
+			testCmdRun(t, params)
+		})
 	}
 }
