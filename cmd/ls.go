@@ -9,6 +9,7 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/reanahub/reana-client-go/client"
@@ -18,6 +19,7 @@ import (
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/filterer"
 	"github.com/reanahub/reana-client-go/pkg/formatter"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 
 	"github.com/go-gota/gota/dataframe"
 	"github.com/go-gota/gota/series"
@@ -82,7 +84,9 @@ func newLsCmd() *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.jsonOutput && o.displayURLs {
-				return fmt.Errorf("--json and --url cannot be used together")
+				return validator.NewUsageError(
+					errors.New("--json and --url cannot be used together"),
+				)
 			}
 			o.serverURL = viper.GetString("server-url")
 			if len(args) > 0 {

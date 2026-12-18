@@ -861,3 +861,87 @@ func TestCommandsOutlastDefaultRequestTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestExitCodeTellsUsageErrorsApart(t *testing.T) {
+	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
+	t.Setenv("REANA_SERVER_URL", "")
+	t.Setenv("REANA_ACCESS_TOKEN", "")
+	t.Setenv("REANA_WORKON", "")
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	store, err := auth.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A saved login lets the commands get past the login lookup without
+	// contacting a server; every case below fails before any request.
+	if _, err := store.Put("https://reana.example.org", auth.Credentials{
+		AccessToken:          "a.b.c",
+		AccessTokenExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339),
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := map[int][][]string{
+		2: {
+			{"foo"},
+			{"list", "--nonexistent"},
+			{"status", "-w", "x", "extra"},
+			{"start", "-w", "x", "-p", "novalue"},
+			{"list", "--loglevel", "BOGUS"},
+			{"delete", "-w", "x", "--include-workspace=false"},
+			{"secrets-add"},
+			{"secrets-add", "--file", "/nonexistent/secret"},
+			{"share-add", "-w", "x"},
+			{
+				"share-add",
+				"-w",
+				"x",
+				"--user",
+				"a@b.c",
+				"--valid-until",
+				"2099",
+			},
+			{"share-remove", "-w", "x"},
+			{"quota-show"},
+			{"quota-show", "--resource", "cpu", "--report", "bogus"},
+			{"open", "-w", "x", "bogus"},
+			{"restart", "-w", "x", "--file", "/nonexistent/reana.yaml"},
+			{"create", "-f", "/nonexistent/reana.yaml"},
+			{"run", "-f", "/nonexistent/reana.yaml"},
+			{"validate", "-f", "/nonexistent/reana.yaml"},
+			{"upload", "-w", "x", "/nonexistent/input.txt"},
+			{"login", "--server", "a.example", "--server-url", "b.example"},
+			{"login", "--tls-verify", "--no-tls-verify"},
+			{"login", "--headless", "--callback-port", "0"},
+			{"login", "--callback-port", "65536"},
+			{"server-add", "a.example", "--tls-verify", "--no-tls-verify"},
+			{"ls", "-w", "x", "--json", "--url"},
+			{"logs", "-w", "x", "--json", "--follow"},
+			{"list", "--shared-by", "a@b.c", "--shared-with", "d@e.f"},
+			{"validate", "--pull"},
+			{"secrets-add", "--env", "NOVALUE"},
+			{"list", "--profile", "bogus"},
+		},
+		1: {
+			{"status"},
+		},
+	}
+	for want, cases := range tests {
+		for _, args := range cases {
+			viper.Reset()
+			root := NewRootCmd()
+			root.SetOut(new(bytes.Buffer))
+			root.SetErr(new(bytes.Buffer))
+			root.SetArgs(args)
+			executed, err := root.ExecuteC()
+			if err == nil {
+				t.Errorf("%v: expected an error", args)
+				continue
+			}
+			if got := ExitCode(root, executed, err); got != want {
+				t.Errorf("%v: exit code %d, want %d (%v)", args, got, want, err)
+			}
+		}
+	}
+}

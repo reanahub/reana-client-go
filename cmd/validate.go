@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/specbundle"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -89,6 +91,9 @@ func newValidateCmd() *cobra.Command {
 		Long:  validateDesc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateFileOption(cmd, o.file); err != nil {
+				return err
+			}
 			o.serverURL = viper.GetString("server-url")
 			return o.run(cmd)
 		},
@@ -137,7 +142,9 @@ func newValidateCmd() *cobra.Command {
 
 func (o *validateOptions) run(cmd *cobra.Command) error {
 	if o.pull && !o.environments {
-		return fmt.Errorf("`--pull` flag requires `--environments` flag")
+		return validator.NewUsageError(
+			errors.New("`--pull` flag requires `--environments` flag"),
+		)
 	}
 
 	if o.serverCapabilities {

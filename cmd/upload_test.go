@@ -67,7 +67,7 @@ func TestFileUpload(t *testing.T) {
 			args:      []string{"-w", "my_workflow", "non_existing"},
 			wantError: true,
 			expected: []string{
-				"no such file or directory",
+				"invalid value for 'PATHS': 'non_existing' does not exist",
 			},
 		},
 		"unexisting workflow": {

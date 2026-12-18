@@ -10,6 +10,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/filterer"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 
 	"github.com/jedib0t/go-pretty/v6/text"
 
@@ -112,9 +114,9 @@ func newLogsCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.jsonOutput && o.follow {
-				return fmt.Errorf(
+				return validator.NewUsageError(errors.New(
 					"--json and --follow cannot be used together",
-				)
+				))
 			}
 			api, err := client.ApiClient(o.token)
 			if err != nil {

@@ -17,7 +17,6 @@ import (
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/specbundle"
-	"github.com/reanahub/reana-client-go/pkg/validator"
 	"github.com/reanahub/reana-client-go/pkg/workflows"
 
 	"golang.org/x/exp/slices"
@@ -83,13 +82,8 @@ func newRestartCmd() *cobra.Command {
 		Long:  restartDesc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if o.file != "" {
-				if err := validator.ValidateFile(o.file); err != nil {
-					return fmt.Errorf(
-						"invalid value for '--file': %s",
-						err.Error(),
-					)
-				}
+			if err := validateFileOption(cmd, o.file); err != nil {
+				return err
 			}
 			return o.run(cmd)
 		},

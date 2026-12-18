@@ -51,6 +51,9 @@ func newRunCmd() *cobra.Command {
 		Long:  runDesc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateFileOption(cmd, o.file); err != nil {
+				return err
+			}
 			o.serverURL = viper.GetString("server-url")
 			return o.run(cmd)
 		},

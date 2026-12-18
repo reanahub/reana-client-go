@@ -21,6 +21,7 @@ import (
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/filterer"
 	"github.com/reanahub/reana-client-go/pkg/formatter"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 	"github.com/reanahub/reana-client-go/pkg/workflows"
 
 	"github.com/go-gota/gota/dataframe"
@@ -231,9 +232,9 @@ In case a workflow is in progress, its duration as of now will be shown.`,
 
 func (o *listOptions) run(cmd *cobra.Command) error {
 	if o.shared_by != "" && o.shared_with != "" {
-		return errors.New(
+		return validator.NewUsageError(errors.New(
 			"please provide either --shared-by or --shared-with, not both",
-		)
+		))
 	}
 
 	var runType string

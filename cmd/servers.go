@@ -9,10 +9,11 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 
 	"github.com/spf13/cobra"
 )
@@ -27,9 +28,9 @@ func newServerAddCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("tls-verify") &&
 				cmd.Flags().Changed("no-tls-verify") {
-				return fmt.Errorf(
+				return validator.NewUsageError(errors.New(
 					"--tls-verify and --no-tls-verify cannot be used together",
-				)
+				))
 			}
 			var choice *bool
 			if cmd.Flags().Changed("tls-verify") {

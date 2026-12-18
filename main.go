@@ -26,9 +26,10 @@ import (
 
 func main() {
 	rootCmd := cmd.NewRootCmd()
-	err := rootCmd.Execute()
+	executedCmd, err := rootCmd.ExecuteC()
 
 	if err != nil {
+		exitCode := cmd.ExitCode(rootCmd, executedCmd, err)
 		err = errorhandler.HandleApiError(err)
 		log.Debug(err)
 		if err != config.ErrEmpty {
@@ -39,6 +40,6 @@ func main() {
 				rootCmd,
 			)
 		}
-		os.Exit(1)
+		os.Exit(exitCode)
 	}
 }

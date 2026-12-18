@@ -58,14 +58,16 @@ func newSecretsAddCmd() *cobra.Command {
 			if err := validator.ValidateAtLeastOne(
 				cmd.Flags(), []string{"env", "file"},
 			); err != nil {
-				return fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString())
+				return validator.NewUsageError(
+					fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString()),
+				)
 			}
 			for _, file := range o.fileSecrets {
 				if err := validator.ValidateFile(file); err != nil {
-					return fmt.Errorf(
+					return validator.NewUsageError(fmt.Errorf(
 						"invalid value for '--file': %s",
 						err.Error(),
-					)
+					))
 				}
 			}
 			return o.run(cmd)
@@ -146,11 +148,11 @@ func parseSecrets(
 	for _, envLiteral := range envSecrets {
 		key, value, err := datautils.SplitKeyValue(envLiteral)
 		if err != nil {
-			return nil, nil, fmt.Errorf(
+			return nil, nil, validator.NewUsageError(fmt.Errorf(
 				`option "%s" is invalid:
 for literal strings use "SECRET_NAME=VALUE" format`,
 				envLiteral,
-			)
+			))
 		}
 		encodedValue := base64.StdEncoding.EncodeToString([]byte(value))
 		secretNames = append(secretNames, key)

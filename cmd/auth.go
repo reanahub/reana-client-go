@@ -10,6 +10,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -42,32 +44,32 @@ func newLoginCmd() *cobra.Command {
 					return e2
 				}
 				if first != second {
-					return fmt.Errorf(
+					return validator.NewUsageError(errors.New(
 						"--server and --server-url specify different servers",
-					)
+					))
 				}
 			}
 			if cmd.Flags().Changed("tls-verify") &&
 				cmd.Flags().Changed("no-tls-verify") {
-				return fmt.Errorf(
+				return validator.NewUsageError(errors.New(
 					"--tls-verify and --no-tls-verify cannot be used together",
-				)
+				))
 			}
 			// An omitted option differs from an explicit 0, which forces
 			// an OS-assigned port.
 			var explicitCallbackPort *int
 			if cmd.Flags().Changed("callback-port") {
 				if headless {
-					return fmt.Errorf(
+					return validator.NewUsageError(errors.New(
 						"--headless and --callback-port cannot be used together: " +
 							"device login does not use a callback port",
-					)
+					))
 				}
 				if callbackPort < 0 || callbackPort > 65535 {
-					return fmt.Errorf(
+					return validator.NewUsageError(fmt.Errorf(
 						"--callback-port must be an integer between 0 and 65535, got %d",
 						callbackPort,
-					)
+					))
 				}
 				explicitCallbackPort = &callbackPort
 			}

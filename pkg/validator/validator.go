@@ -28,6 +28,24 @@ import (
 	"golang.org/x/exp/slices"
 )
 
+// UsageError reports a command that was called incorrectly, such as with an
+// unknown option or an invalid option value. The client exits with 2.
+type UsageError struct {
+	Err error
+}
+
+func (e *UsageError) Error() string { return e.Err.Error() }
+
+func (e *UsageError) Unwrap() error { return e.Err }
+
+// NewUsageError marks err as a usage error; it returns nil for a nil err.
+func NewUsageError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &UsageError{Err: err}
+}
+
 const (
 	InvalidAccessTokenMsg = "please provide your access token by using the -t/--access-token flag, or by setting the REANA_ACCESS_TOKEN environment variable"
 	InvalidServerURLMsg   = auth.NoServerMessage

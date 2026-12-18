@@ -10,6 +10,7 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -157,7 +158,51 @@ func NewRootCmd() *cobra.Command {
 	}
 	commandGroups.Add(cmd)
 	commandGroups.SetUsageTemplate(cmd)
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return validator.NewUsageError(err)
+	})
+	markArgumentErrorsAsUsageErrors(cmd)
 	return cmd
+}
+
+// markArgumentErrorsAsUsageErrors makes a wrong number of arguments, or an
+// argument that a command refuses, a usage error in every command.
+func markArgumentErrorsAsUsageErrors(cmd *cobra.Command) {
+	if validateArgs := cmd.Args; validateArgs != nil {
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			return validator.NewUsageError(validateArgs(cmd, args))
+		}
+	}
+	for _, subcommand := range cmd.Commands() {
+		markArgumentErrorsAsUsageErrors(subcommand)
+	}
+}
+
+// validateFileOption refuses a --file value given on the command line that
+// names no readable file, before any request to the server.
+func validateFileOption(cmd *cobra.Command, path string) error {
+	if !cmd.Flags().Changed("file") {
+		return nil
+	}
+	if err := validator.ValidateFile(path); err != nil {
+		return validator.NewUsageError(
+			fmt.Errorf("invalid value for '--file': %s", err.Error()),
+		)
+	}
+	return nil
+}
+
+// ExitCode returns the exit status for an error returned by executing root:
+// 2 when a command was called incorrectly, 1 otherwise. executed is the
+// command that Cobra ran or would have run.
+func ExitCode(root, executed *cobra.Command, err error) int {
+	var usageError *validator.UsageError
+	// Cobra reports an unknown command against the root command, which
+	// cannot fail otherwise, because it has no Run function of its own.
+	if errors.As(err, &usageError) || executed == root {
+		return 2
+	}
+	return 1
 }
 
 func (o *rootOptions) run(cmd *cobra.Command) error {
@@ -284,7 +329,7 @@ func setupLogger(logLevelFlag string) error {
 		[]string{"DEBUG", "INFO", "WARNING"},
 		"loglevel",
 	); err != nil {
-		return err
+		return validator.NewUsageError(err)
 	}
 	level, err := log.ParseLevel(logLevelFlag)
 	if err != nil {

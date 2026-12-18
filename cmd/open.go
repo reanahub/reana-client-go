@@ -69,7 +69,7 @@ func newOpenCmd() *cobra.Command {
 				config.InteractiveSessionTypes,
 				"interactive-session-type",
 			); err != nil {
-				return err
+				return validator.NewUsageError(err)
 			}
 			return o.run(cmd)
 		},

@@ -1,6 +1,6 @@
 /*
 This file is part of REANA.
-Copyright (C) 2022 CERN.
+Copyright (C) 2022, 2026 CERN.
 
 REANA is free software; you can redistribute it and/or modify it
 under the terms of the MIT License; see LICENSE file for more details.
@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"runtime/pprof"
 
+	"github.com/reanahub/reana-client-go/pkg/validator"
 	"github.com/spf13/pflag"
 )
 
@@ -52,7 +53,9 @@ func setupProfiler() error {
 	default:
 		// Check if the profile mode is valid.
 		if profile := pprof.Lookup(profileMode); profile == nil {
-			return fmt.Errorf("unknown profile '%s'", profileMode)
+			return validator.NewUsageError(
+				fmt.Errorf("unknown profile '%s'", profileMode),
+			)
 		}
 	}
 	return nil

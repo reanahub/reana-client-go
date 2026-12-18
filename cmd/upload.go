@@ -22,6 +22,7 @@ import (
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
 	"github.com/reanahub/reana-client-go/pkg/fileutils"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 	"github.com/reanahub/reana-client-go/pkg/workflows"
 
 	log "github.com/sirupsen/logrus"
@@ -59,6 +60,14 @@ func newUploadCmd() *cobra.Command {
 		Long:  uploadDesc,
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, path := range args {
+				if _, err := os.Stat(path); os.IsNotExist(err) {
+					return validator.NewUsageError(fmt.Errorf(
+						"invalid value for 'PATHS': '%s' does not exist",
+						path,
+					))
+				}
+			}
 			return o.run(cmd, args)
 		},
 	}

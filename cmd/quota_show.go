@@ -85,14 +85,16 @@ func newQuotaShowCmd() *cobra.Command {
 			if err := validator.ValidateAtLeastOne(
 				cmd.Flags(), []string{"resource", "resources"},
 			); err != nil {
-				return fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString())
+				return validator.NewUsageError(
+					fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString()),
+				)
 			}
 			if cmd.Flags().Changed("report") {
 				report, err := validator.ValidateChoiceCaseInsensitive(
 					o.report, config.QuotaReports, "report",
 				)
 				if err != nil {
-					return err
+					return validator.NewUsageError(err)
 				}
 				o.report = report
 			} else {

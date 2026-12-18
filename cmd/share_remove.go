@@ -60,7 +60,9 @@ func newShareRemoveCmd() *cobra.Command {
 			if err := validator.ValidateAtLeastOne(
 				cmd.Flags(), []string{"user"},
 			); err != nil {
-				return fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString())
+				return validator.NewUsageError(
+					fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString()),
+				)
 			}
 			return o.run(cmd)
 		},

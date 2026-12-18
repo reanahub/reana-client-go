@@ -67,10 +67,12 @@ func newShareAddCmd() *cobra.Command {
 			if err := validator.ValidateAtLeastOne(
 				cmd.Flags(), []string{"user"},
 			); err != nil {
-				return fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString())
+				return validator.NewUsageError(
+					fmt.Errorf("%s\n%s", err.Error(), cmd.UsageString()),
+				)
 			}
 			if err := validateShareExpiry(o.validUntil); err != nil {
-				return err
+				return validator.NewUsageError(err)
 			}
 			return o.run(cmd)
 		},
