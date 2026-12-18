@@ -402,3 +402,104 @@ func TestRemovalKeepsExternalIssuerVerified(t *testing.T) {
 		t.Fatal("untrusted issuer received tokens or removal changed store")
 	}
 }
+
+func TestServerSavedUnderOldURLFormCanStillBeRemoved(t *testing.T) {
+	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
+	manager, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Earlier versions kept a path in the credential-store key.
+	saved := "https://reana.example.org/workflows"
+	if err := manager.Store.withLock(func(config *credentialConfig) error {
+		config.Servers[saved] = Credentials{}
+		config.ActiveServer = saved
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Store.ActiveServer(); err == nil ||
+		!strings.Contains(err.Error(), "server-remove") {
+		t.Fatalf("ActiveServer() error = %v, want a hint to remove it", err)
+	}
+	if _, err := manager.Store.UseServer(saved); err == nil {
+		t.Fatal("server-use accepted a URL that is not top-level")
+	}
+	removed, err := manager.RemoveServer(context.Background(), saved, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed.URL != saved {
+		t.Fatalf("removed %q, want %q", removed.URL, saved)
+	}
+	if err := manager.Store.withLock(func(config *credentialConfig) error {
+		if len(config.Servers) != 0 || config.ActiveServer != "" {
+			t.Errorf("store after removal = %+v", config)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServerRemovalFindsEveryAcceptedURL(t *testing.T) {
+	for _, serverURL := range []string{
+		"https://münich.example.org",
+		"https://reana.example.org?",
+	} {
+		t.Run(serverURL, func(t *testing.T) {
+			t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
+			manager, err := NewManager()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manager.Store.AddServer(serverURL, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manager.RemoveServer(
+				context.Background(), serverURL, false,
+			); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestServerRemovalPrefersTheExactSavedKey(t *testing.T) {
+	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
+	manager, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keys that earlier versions could save, as server-list shows them.
+	legacy := []string{
+		"https://host?",
+		"https://host:65536",
+		"https://:443",
+		"https://[fe80::1%eth0]",
+		"https://m%C3%BCnich.example",
+	}
+	if err := manager.Store.withLock(func(config *credentialConfig) error {
+		config.Servers["https://host"] = Credentials{}
+		for _, key := range legacy {
+			config.Servers[key] = Credentials{}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range legacy {
+		removed, err := manager.RemoveServer(context.Background(), key, true)
+		if err != nil || removed.URL != key {
+			t.Fatalf("RemoveServer(%q) = %q, %v", key, removed.URL, err)
+		}
+	}
+	if err := manager.Store.withLock(func(config *credentialConfig) error {
+		if _, kept := config.Servers["https://host"]; !kept || len(config.Servers) != 1 {
+			t.Errorf("store after removal = %v, want only https://host", config.Servers)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

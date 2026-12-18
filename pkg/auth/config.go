@@ -35,17 +35,42 @@ const (
 )
 
 // NormalizeServerURL returns the canonical credential-store key for a server.
+// REANA runs only at the top level of a host, so the URL must not have a path,
+// credentials, a query or a fragment.
 func NormalizeServerURL(serverURL string) (string, error) {
+	parsed, err := parseServerURL(serverURL)
+	if err != nil {
+		return "", err
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
+		strings.Trim(parsed.EscapedPath(), "/") != "" {
+		// Show only the scheme and the host, never the credentials.
+		return "", fmt.Errorf(
+			"REANA server URL must be the address of the server only, such as %s://%s",
+			parsed.Scheme,
+			parsed.Host,
+		)
+	}
+	return parsed.Scheme + "://" + parsed.Host, nil
+}
+
+func parseServerURL(serverURL string) (*url.URL, error) {
 	serverURL = strings.TrimSpace(serverURL)
 	if serverURL == "" {
-		return "", errors.New("REANA server URL is not set")
+		return nil, errors.New("REANA server URL is not set")
 	}
 	if !strings.Contains(serverURL, "://") {
 		serverURL = "https://" + serverURL
 	}
 	parsed, err := url.Parse(serverURL)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", errors.New("REANA server URL must include scheme and host")
+	// A "%" left in the host is an IPv6 zone, such as [fe80::1%25eth0].
+	if err != nil || parsed.Scheme == "" || parsed.Hostname() == "" ||
+		strings.Contains(parsed.Host, "%") {
+		return nil, errors.New("REANA server URL must include scheme and host")
+	}
+	if port := parsed.Port(); strings.HasSuffix(parsed.Host, ":") ||
+		(port != "" && !validPort(port)) {
+		return nil, errors.New("REANA server URL has an invalid port")
 	}
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
 	// DNS hostnames are case-insensitive; without this, two otherwise-
@@ -58,16 +83,15 @@ func NormalizeServerURL(serverURL string) (string, error) {
 		ip := net.ParseIP(host)
 		if parsed.Scheme != "http" || (!strings.EqualFold(host, "localhost") &&
 			(ip == nil || !ip.IsLoopback())) {
-			return "", errors.New("REANA server URL must use HTTPS")
+			return nil, errors.New("REANA server URL must use HTTPS")
 		}
 	}
-	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New(
-			"REANA server URL must not contain credentials, a query, or a fragment",
-		)
-	}
-	parsed.Path = strings.TrimRight(parsed.Path, "/")
-	return parsed.String(), nil
+	return parsed, nil
+}
+
+func validPort(port string) bool {
+	number, err := strconv.Atoi(port)
+	return err == nil && number >= 1 && number <= 65535
 }
 
 // ConfigPath returns the shared Python/Go client credential-store path.

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -149,6 +150,27 @@ func (s *Store) withLock(update func(*credentialConfig) error) error {
 	return s.saveUnlocked(config)
 }
 
+// RemovalKey returns the saved key that server-remove deletes: the argument
+// itself when a server is saved under exactly that key, as server-list shows
+// it, otherwise the normalized argument. This also finds servers that earlier
+// versions saved under a URL that is no longer accepted.
+func (s *Store) RemovalKey(serverURL string) (string, error) {
+	serverURL = strings.TrimSpace(serverURL)
+	lock, err := acquireLock(s.Path+".lock", true)
+	if err != nil {
+		return "", err
+	}
+	config, err := s.loadUnlocked()
+	releaseLock(lock)
+	if err != nil {
+		return "", err
+	}
+	if _, saved := config.Servers[serverURL]; saved {
+		return serverURL, nil
+	}
+	return NormalizeServerURL(serverURL)
+}
+
 // ActiveServer returns the saved active server.
 func (s *Store) ActiveServer() (string, error) {
 	if err := CheckRetiredEnvironment(); err != nil {
@@ -163,7 +185,16 @@ func (s *Store) ActiveServer() (string, error) {
 	if err != nil || config.ActiveServer == "" {
 		return config.ActiveServer, err
 	}
-	return NormalizeServerURL(config.ActiveServer)
+	active, err := NormalizeServerURL(config.ActiveServer)
+	if err != nil {
+		return "", fmt.Errorf(
+			"the selected REANA server is no longer accepted: %w. "+
+				"Remove it with `reana-client-go server-remove URL`, "+
+				"using the URL that `reana-client-go server-list` shows",
+			err,
+		)
+	}
+	return active, nil
 }
 
 // Get returns the credential entry for serverURL.
@@ -335,7 +366,9 @@ func (s *Store) Logout(
 func (s *Store) refreshLockPath(serverURL string) (string, error) {
 	normalized, err := NormalizeServerURL(serverURL)
 	if err != nil {
-		return "", err
+		// A saved key that NormalizeServerURL no longer accepts, which
+		// server-remove must still be able to lock.
+		normalized = serverURL
 	}
 	hash := sha256.Sum256([]byte(normalized))
 	return s.Path + ".refresh." + hex.EncodeToString(hash[:8]) + ".lock", nil

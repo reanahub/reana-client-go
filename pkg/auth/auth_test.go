@@ -159,7 +159,9 @@ func TestNormalizeServerURL(t *testing.T) {
 		want  string
 	}{
 		{"reana.example.org/", "https://reana.example.org"},
-		{"https://reana.example.org/base/", "https://reana.example.org/base"},
+		{"https://reana.example.org:30443//", "https://reana.example.org:30443"},
+		{"https://reana.example.org/?#", "https://reana.example.org"},
+		{"https://reana.example.org:65535", "https://reana.example.org:65535"},
 		{"http://127.0.0.1:5000/", "http://127.0.0.1:5000"},
 		// DNS hostnames are case-insensitive; two URLs differing only in host
 		// casing must normalize to the same credential-store key.
@@ -178,6 +180,48 @@ func TestNormalizeServerURL(t *testing.T) {
 	}
 	if _, err := NormalizeServerURL("http://reana.example.org"); err == nil {
 		t.Fatal("non-loopback HTTP server was accepted")
+	}
+	for _, input := range []string{
+		"https://:443",
+		"https://someuser:somepassword@",
+		"https://reana.example.org:",
+		"https://reana.example.org:0",
+		"https://reana.example.org:65536",
+		"https://reana.example.org:abc",
+		"https://reana example.org",
+		"https://[fe80::1%25eth0]",
+	} {
+		if _, err := NormalizeServerURL(input); err == nil {
+			t.Errorf("NormalizeServerURL(%q) accepted a malformed URL", input)
+		}
+	}
+	for _, input := range []string{
+		"https://reana.example.org/workflows/123",
+		"https://reana.example.org/%2F",
+		"https://reana.example.org/?search=x",
+		"https://reana.example.org/#top",
+		"https://someuser:somepassword@reana.example.org",
+		"https://someuser@reana.example.org",
+	} {
+		_, err := NormalizeServerURL(input)
+		if err == nil {
+			t.Errorf(
+				"NormalizeServerURL(%q) accepted a URL that is not top-level",
+				input,
+			)
+			continue
+		}
+		want := "such as https://reana.example.org"
+		if !strings.HasSuffix(err.Error(), want) ||
+			strings.Contains(err.Error(), "somepassword") ||
+			strings.Contains(err.Error(), "someuser") {
+			t.Errorf(
+				"NormalizeServerURL(%q) error = %q, want it to end with %q and show no credentials",
+				input,
+				err,
+				want,
+			)
+		}
 	}
 }
 

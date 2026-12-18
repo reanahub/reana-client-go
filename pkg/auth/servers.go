@@ -137,7 +137,7 @@ func (m *Manager) RemoveServer(
 	serverURL string,
 	localOnly bool,
 ) (RemovedServer, error) {
-	server, err := NormalizeServerURL(serverURL)
+	server, err := m.Store.RemovalKey(serverURL)
 	if err != nil {
 		return RemovedServer{}, err
 	}
