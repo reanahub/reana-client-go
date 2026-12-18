@@ -198,3 +198,43 @@ func TestParseSecrets(t *testing.T) {
 		})
 	}
 }
+
+func TestSecretsAddKeepsValuesUnchanged(t *testing.T) {
+	cmd := newSecretsAddCmd()
+	err := cmd.ParseFlags([]string{
+		"--env", "PASSWORD=ab,cd",
+		"--env", "TOKEN=x=1,Y=2",
+		"--env", `QUOTED="a b"`,
+		"--file", "/tmp/a,b.pem",
+	})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	env, _ := cmd.Flags().GetStringArray("env")
+	wantEnv := []string{"PASSWORD=ab,cd", "TOKEN=x=1,Y=2", `QUOTED="a b"`}
+	if !slices.Equal(env, wantEnv) {
+		t.Errorf("Got env %q, want %q", env, wantEnv)
+	}
+	files, _ := cmd.Flags().GetStringArray("file")
+	if !slices.Equal(files, []string{"/tmp/a,b.pem"}) {
+		t.Errorf("Got files %q, want one path", files)
+	}
+
+	secrets, names, err := parseSecrets(env, nil)
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if !slices.Equal(names, []string{"PASSWORD", "TOKEN", "QUOTED"}) {
+		t.Errorf("Got secret names %q", names)
+	}
+	for name, want := range map[string]string{
+		"PASSWORD": "ab,cd",
+		"TOKEN":    "x=1,Y=2",
+		"QUOTED":   `"a b"`,
+	} {
+		got, err := base64.StdEncoding.DecodeString(secrets[name].Value)
+		if err != nil || string(got) != want {
+			t.Errorf("Secret %s is %q, want %q", name, got, want)
+		}
+	}
+}

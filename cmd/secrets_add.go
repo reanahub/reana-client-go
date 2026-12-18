@@ -80,14 +80,14 @@ func newSecretsAddCmd() *cobra.Command {
 		"",
 		"Access token of the current user.",
 	)
-	f.StringSliceVar(
+	f.StringArrayVar(
 		&o.envSecrets,
 		"env",
 		[]string{},
 		`Secrets to be uploaded from literal string.
 e.g. PASSWORD=password123`,
 	)
-	f.StringSliceVar(
+	f.StringArrayVar(
 		&o.fileSecrets,
 		"file",
 		[]string{},

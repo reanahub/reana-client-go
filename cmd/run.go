@@ -85,18 +85,18 @@ func newRunCmd() *cobra.Command {
 		false,
 		"If set, the specification file is not validated before being submitted to the REANA server.",
 	)
-	f.StringToStringVarP(
+	keyValueVarP(
+		f,
 		&o.parameters,
 		"parameter",
 		"p",
-		map[string]string{},
 		"Additional input parameters to override values from reana.yaml.",
 	)
-	f.StringToStringVarP(
+	keyValueVarP(
+		f,
 		&o.options,
 		"option",
 		"o",
-		map[string]string{},
 		"Additional operational options for the workflow execution.",
 	)
 	f.BoolVar(

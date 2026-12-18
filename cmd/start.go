@@ -83,19 +83,19 @@ func newStartCmd() *cobra.Command {
 		"",
 		"Name or UUID of the workflow. Overrides value of REANA_WORKON environment variable.",
 	)
-	f.StringToStringVarP(
+	keyValueVarP(
+		f,
 		&o.parameters,
 		"parameter",
 		"p",
-		map[string]string{},
 		`Additional input parameters to override original ones from reana.yaml.
 E.g. -p myparam1=myval1 -p myparam2=myval2.`,
 	)
-	f.StringToStringVarP(
+	keyValueVarP(
+		f,
 		&o.options,
 		"option",
 		"o",
-		map[string]string{},
 		`Additional operational options for the workflow execution.
 E.g. CACHE=off. (workflow engine - serial)
 E.g. --debug (workflow engine - cwl)`,

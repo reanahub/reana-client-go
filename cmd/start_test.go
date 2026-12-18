@@ -96,7 +96,9 @@ func TestStart(t *testing.T) {
 					responseFile: "start_params_multiple.json",
 				},
 			},
-			args: []string{"-w", workflowName, "-o", "CACHE=cache,FROM=from"},
+			args: []string{
+				"-w", workflowName, "-o", "CACHE=cache", "-o", "FROM=from",
+			},
 			expected: []string{
 				workflowName + " is running",
 			},
@@ -116,7 +118,9 @@ func TestStart(t *testing.T) {
 				"-w",
 				workflowName,
 				"-p",
-				"data=results/data2.root,events=100",
+				"data=results/data2.root",
+				"-p",
+				"events=100",
 			},
 			expected: []string{
 				workflowName + " is running",
@@ -137,7 +141,9 @@ func TestStart(t *testing.T) {
 				"-w",
 				workflowName,
 				"-o",
-				"CACHE=cache,INVALID=invalid",
+				"CACHE=cache",
+				"-o",
+				"INVALID=invalid",
 			},
 			expected: []string{
 				"operational option 'INVALID' not supported",
@@ -159,7 +165,9 @@ func TestStart(t *testing.T) {
 				"-w",
 				workflowName,
 				"-o",
-				"CACHE=cache,report=report",
+				"CACHE=cache",
+				"-o",
+				"report=report",
 			},
 			expected: []string{
 				"operational option 'report' not supported for serial workflows",
@@ -181,7 +189,9 @@ func TestStart(t *testing.T) {
 				"-w",
 				workflowName,
 				"-p",
-				"data=results/data2.root,invalid=100",
+				"data=results/data2.root",
+				"-p",
+				"invalid=100",
 			},
 			expected: []string{
 				"given parameter - invalid, is not in reana.yaml",
@@ -201,7 +211,9 @@ func TestStart(t *testing.T) {
 			},
 			args: []string{
 				"-w", workflowName, "-o", "TARGET=translated",
-				"-p", "data=results/data2.root,invalid=100,removed=test",
+				"-p", "data=results/data2.root",
+				"-p", "invalid=100",
+				"-p", "removed=test",
 			},
 			expected: []string{
 				"given parameter - invalid, is not in reana.yaml",
