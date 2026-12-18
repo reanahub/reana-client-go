@@ -9,20 +9,23 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
+	"github.com/reanahub/reana-client-go/pkg/fileutils"
 	"github.com/reanahub/reana-client-go/pkg/workflows"
 
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
-	"golang.org/x/exp/slices"
 )
 
 const uploadDesc = `
@@ -79,31 +82,26 @@ func newUploadCmd() *cobra.Command {
 	return cmd
 }
 
-// TODO: filter files based on .gitignore and .reanaignore
+// ignoreFiles list the files in the current directory whose patterns exclude
+// files found in the input directories, as in the Python client.
+var ignoreFiles = []string{".gitignore", ".reanaignore"}
 
 func (o *uploadOptions) run(cmd *cobra.Command, args []string) error {
-	var inputPaths []string
+	var files []string
+	var err error
 
 	if len(args) > 0 {
 		// upload files and directories specified in arguments.
-		inputPaths = args
+		files, err = o.collectFiles(cmd, nil, args, nil)
 	} else {
-		// upload all input files and directories specified in the reana.yaml file.
-		spec, err := workflows.GetWorkflowSpecification(o.token, o.workflow)
+		// upload the files declared in the reana.yaml file.
+		var spec *operations.GetWorkflowSpecificationOKBody
+		spec, err = workflows.GetWorkflowSpecification(o.token, o.workflow)
 		if err != nil {
 			return err
 		}
-		inputFiles, inputDirs, err := workflowInputs(spec)
-		if err != nil {
-			return err
-		}
-		if err := o.validateInputs(inputFiles, inputDirs); err != nil {
-			return err
-		}
-		inputPaths = append(inputFiles, inputDirs...)
+		files, err = o.defaultFiles(cmd, spec)
 	}
-
-	files, err := o.collectFiles(cmd, inputPaths)
 	if err != nil {
 		return err
 	}
@@ -141,21 +139,110 @@ func (o *uploadOptions) run(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// defaultFiles returns the test files, the input files, and the files in the
+// input directories that the ignore files do not exclude.
+func (o *uploadOptions) defaultFiles(
+	cmd *cobra.Command,
+	spec *operations.GetWorkflowSpecificationOKBody,
+) ([]string, error) {
+	inputFiles, inputDirs, err := workflowInputs(spec)
+	if err != nil {
+		return nil, err
+	}
+	testFiles, err := workflowTestFiles(spec)
+	if err != nil {
+		return nil, err
+	}
+	if err := o.validateInputs(inputFiles, inputDirs); err != nil {
+		return nil, err
+	}
+
+	declaredFiles := append(append([]string{}, testFiles...), inputFiles...)
+	files, err := o.collectFiles(
+		cmd,
+		nil,
+		declaredFiles,
+		nil,
+	)
+	if err != nil || len(inputDirs) == 0 {
+		return files, err
+	}
+	ignores, err := readIgnoreFiles(cmd)
+	if err != nil {
+		return nil, err
+	}
+	return o.collectFiles(
+		cmd,
+		files,
+		inputDirs,
+		func(path string) bool {
+			// Each ignore file is applied on its own, so a negated pattern
+			// in one of them does not bring back a file that the other one
+			// excludes.
+			for _, ignore := range ignores {
+				if ignore.Match(path) {
+					return true
+				}
+			}
+			return false
+		},
+	)
+}
+
+// readIgnoreFiles returns the patterns of each ignore file found.
+func readIgnoreFiles(cmd *cobra.Command) ([]*fileutils.IgnorePatterns, error) {
+	var ignores []*fileutils.IgnorePatterns
+	for _, name := range ignoreFiles {
+		content, err := os.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		ignores = append(
+			ignores,
+			fileutils.ParseIgnorePatterns(string(content)),
+		)
+		displayer.DisplayMessage(
+			fmt.Sprintf(
+				"Detected %s file. Some files might get ignored.",
+				name,
+			),
+			displayer.Info,
+			false,
+			cmd,
+		)
+	}
+	return ignores, nil
+}
+
+// collectFiles adds the regular files below the input paths to files, except
+// those for which ignored returns true. A file is added only once, even when
+// it is reached through differently written paths.
 func (o *uploadOptions) collectFiles(
 	cmd *cobra.Command,
+	files []string,
 	inputPaths []string,
+	ignored func(path string) bool,
 ) ([]string, error) {
 	log.Debugf(
 		"Traverse all the input paths to collect files which needs to be uploaded",
 	)
 	log.Debugf("paths: %s", strings.Join(inputPaths, ", "))
-	var files []string
+	seen := make(map[string]bool, len(files))
+	for _, file := range files {
+		seen[filepath.Clean(file)] = true
+	}
 	for _, dir := range inputPaths {
 		err := filepath.Walk(
 			dir,
 			func(path string, info os.FileInfo, err error) error {
 				if err != nil {
 					return err
+				}
+				if !info.IsDir() && ignored != nil && ignored(path) {
+					return nil
 				}
 				// Filter out directories and symlinks
 				if !info.Mode().IsRegular() {
@@ -169,7 +256,8 @@ func (o *uploadOptions) collectFiles(
 					}
 					return nil
 				}
-				if !slices.Contains(files, path) {
+				if !seen[filepath.Clean(path)] {
+					seen[filepath.Clean(path)] = true
 					files = append(files, path)
 				}
 				return nil

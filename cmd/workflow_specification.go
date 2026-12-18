@@ -40,3 +40,16 @@ func workflowInputs(
 	}
 	return specification.Inputs.Files, specification.Inputs.Directories, nil
 }
+
+func workflowTestFiles(
+	response *operations.GetWorkflowSpecificationOKBody,
+) ([]string, error) {
+	specification, err := workflowSpecification(response)
+	if err != nil {
+		return nil, err
+	}
+	if specification.Tests == nil {
+		return nil, nil
+	}
+	return specification.Tests.Files, nil
+}

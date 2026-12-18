@@ -19,8 +19,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"golang.org/x/exp/slices"
 )
@@ -175,5 +177,239 @@ func TestUploadContinuesAfterIndividualFailures(t *testing.T) {
 	defer mu.Unlock()
 	if !slices.Equal(requestedFiles, names) {
 		t.Errorf("Upload requests = %v, want %v", requestedFiles, names)
+	}
+}
+
+func writeUploadTestFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+	for path, content := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func uploadDefaultFiles(
+	t *testing.T,
+	specification *operations.GetWorkflowSpecificationOKBodySpecification,
+) ([]string, string) {
+	t.Helper()
+	var stderr strings.Builder
+	cmd := &cobra.Command{}
+	cmd.SetOut(&strings.Builder{})
+	cmd.SetErr(&stderr)
+	files, err := (&uploadOptions{}).defaultFiles(
+		cmd,
+		&operations.GetWorkflowSpecificationOKBody{
+			Specification: specification,
+		},
+	)
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	slices.Sort(files)
+	return files, stderr.String()
+}
+
+func TestUploadDefaultFilesMatchPythonClient(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeUploadTestFiles(t, map[string]string{
+		".gitignore":          "# comment\n*.root\r\n/data/top.txt\n",
+		".reanaignore":        "tmp/\n!*.root\n",
+		"code/main.root":      "",
+		"tests/log.feature":   "",
+		"tests/time.feature":  "",
+		"data/keep.txt":       "",
+		"data/top.txt":        "",
+		"data/big.root":       "",
+		"data/sub/top.txt":    "",
+		"data/tmp/scratch":    "",
+		"data/sub/tmp/nested": "",
+	})
+	if err := os.Symlink("keep.txt", "data/link"); err != nil {
+		t.Fatal(err)
+	}
+
+	files, messages := uploadDefaultFiles(
+		t,
+		&operations.GetWorkflowSpecificationOKBodySpecification{
+			Inputs: &operations.GetWorkflowSpecificationOKBodySpecificationInputs{
+				// Ignore files apply only to the input directories.
+				Files:       []string{"code/main.root", "tests/log.feature"},
+				Directories: []string{"data"},
+			},
+			Tests: &operations.GetWorkflowSpecificationOKBodySpecificationTests{
+				Files: []string{"tests/log.feature", "tests/time.feature"},
+			},
+		},
+	)
+
+	want := []string{
+		"code/main.root",
+		"data/keep.txt",
+		"data/sub/top.txt",
+		"tests/log.feature",
+		"tests/time.feature",
+	}
+	if !slices.Equal(files, want) {
+		t.Errorf("Got files %q, want %q", files, want)
+	}
+	for _, message := range []string{
+		"Detected .gitignore file. Some files might get ignored.",
+		"Detected .reanaignore file. Some files might get ignored.",
+		"Ignoring symlink data/link",
+	} {
+		if !strings.Contains(messages, message) {
+			t.Errorf("Missing message %q in %q", message, messages)
+		}
+	}
+}
+
+func TestUploadDefaultFilesWithoutOptionalSections(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeUploadTestFiles(t, map[string]string{".gitignore": "*\n"})
+
+	for name, specification := range map[string]*operations.GetWorkflowSpecificationOKBodySpecification{
+		"no sections": {},
+		"empty inputs": {
+			Inputs: &operations.GetWorkflowSpecificationOKBodySpecificationInputs{},
+		},
+		"empty tests": {
+			Tests: &operations.GetWorkflowSpecificationOKBodySpecificationTests{},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files, messages := uploadDefaultFiles(t, specification)
+			if len(files) != 0 || messages != "" {
+				t.Errorf("Got files %q and messages %q", files, messages)
+			}
+		})
+	}
+}
+
+func TestUploadDefaultFilesWithoutIgnoreFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeUploadTestFiles(t, map[string]string{
+		"data/a.root":  "",
+		"data/b/c.txt": "",
+	})
+
+	files, messages := uploadDefaultFiles(
+		t,
+		&operations.GetWorkflowSpecificationOKBodySpecification{
+			Inputs: &operations.GetWorkflowSpecificationOKBodySpecificationInputs{
+				Directories: []string{"./data/"},
+			},
+		},
+	)
+	if want := []string{"data/a.root", "data/b/c.txt"}; !slices.Equal(
+		files,
+		want,
+	) {
+		t.Errorf("Got files %q, want %q", files, want)
+	}
+	if messages != "" {
+		t.Errorf("Unexpected messages %q", messages)
+	}
+}
+
+func TestUploadDefaultFilesUploadEachFileOnce(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeUploadTestFiles(t, map[string]string{
+		"tests/check.feature": "",
+		"tests/other.feature": "",
+	})
+
+	files, _ := uploadDefaultFiles(
+		t,
+		&operations.GetWorkflowSpecificationOKBodySpecification{
+			Inputs: &operations.GetWorkflowSpecificationOKBodySpecificationInputs{
+				Directories: []string{"tests"},
+			},
+			Tests: &operations.GetWorkflowSpecificationOKBodySpecificationTests{
+				Files: []string{"./tests/check.feature"},
+			},
+		},
+	)
+
+	want := []string{"./tests/check.feature", "tests/other.feature"}
+	if !slices.Equal(files, want) {
+		t.Errorf("Got files %q, want %q", files, want)
+	}
+}
+
+func TestUploadDefaultFilesFailOnMissingTestFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, err := (&uploadOptions{}).defaultFiles(
+		&cobra.Command{},
+		&operations.GetWorkflowSpecificationOKBody{
+			Specification: &operations.GetWorkflowSpecificationOKBodySpecification{
+				Tests: &operations.GetWorkflowSpecificationOKBodySpecificationTests{
+					Files: []string{"tests/missing.feature"},
+				},
+			},
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "missing.feature") {
+		t.Errorf("Expected an error naming the missing file, got %v", err)
+	}
+}
+
+func TestUploadSendsOnlyFilesThatAreNotIgnored(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeUploadTestFiles(t, map[string]string{
+		".gitignore":        "*.root\n",
+		".reanaignore":      "scratch/\n",
+		"code/fit.py":       "",
+		"tests/fit.feature": "",
+		"data/events.csv":   "",
+		"data/big.root":     "",
+		"data/scratch/tmp":  "",
+	})
+
+	var mu sync.Mutex
+	var uploaded []string
+	server := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.Method + " " + r.URL.Path {
+			case "GET /api/workflows/my_workflow/specification":
+				_, _ = w.Write([]byte(`{"parameters": {}, "specification": {
+					"inputs": {"files": ["code/fit.py"], "directories": ["data"]},
+					"tests": {"files": ["tests/fit.feature"]}}}`))
+			case "POST /api/workflows/my_workflow/workspace":
+				mu.Lock()
+				uploaded = append(uploaded, r.URL.Query().Get("file_name"))
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"message":"uploaded"}`))
+			default:
+				t.Errorf("Unexpected request: %s %s", r.Method, r.URL.Path)
+				http.NotFound(w, r)
+			}
+		},
+	))
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		viper.Reset()
+		server.Close()
+	})
+
+	_, err := ExecuteCommand(
+		NewRootCmd(),
+		"upload", "-t", "1234", "-w", "my_workflow",
+	)
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(uploaded)
+	want := []string{"code/fit.py", "data/events.csv", "tests/fit.feature"}
+	if !slices.Equal(uploaded, want) {
+		t.Errorf("Uploaded %q, want %q", uploaded, want)
 	}
 }
