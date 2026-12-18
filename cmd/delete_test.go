@@ -219,6 +219,47 @@ func TestDeleteStandaloneRun(t *testing.T) {
 	}
 }
 
+func TestDeleteRefusesToKeepWorkspace(t *testing.T) {
+	for _, args := range [][]string{
+		{"-w", "my_workflow.10", "--include-workspace=false"},
+		{"-w", "my_workflow.10", "--include-workspace=false", "--include-all-runs"},
+	} {
+		_, requests, err := executeDeleteCommand(
+			t,
+			args,
+			func(request deleteAPIRequest) deleteAPIResponse {
+				return deleteSuccessResponse()
+			},
+		)
+		if err == nil ||
+			!strings.Contains(
+				err.Error(),
+				"always deleted together with its workspace",
+			) ||
+			!strings.Contains(err.Error(), "reana-client-go prune") {
+			t.Errorf("%v: unexpected error: %v", args, err)
+		}
+		if len(requests) != 0 {
+			t.Errorf("%v: got %d API requests, want 0", args, len(requests))
+		}
+	}
+}
+
+func TestDeleteRefusesToKeepWorkspaceBeforeLogin(t *testing.T) {
+	// No saved server and no token: the refusal must come first.
+	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/client.json")
+	defer viper.Reset()
+
+	_, err := ExecuteCommand(
+		NewRootCmd(),
+		"delete", "-w", "my_workflow.10", "--include-workspace=false",
+	)
+	if err == nil ||
+		!strings.Contains(err.Error(), "reana-client-go prune") {
+		t.Errorf("Unexpected error: %v", err)
+	}
+}
+
 func TestDeleteAllRunsTakesPrecedence(t *testing.T) {
 	output, requests, err := executeDeleteCommand(
 		t,

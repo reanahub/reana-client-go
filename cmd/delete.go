@@ -69,7 +69,8 @@ func newDeleteCmd() *cobra.Command {
 		Use:   "delete",
 		Short: "Delete a workflow.",
 		Long:  deleteDesc,
-		Args:  cobra.NoArgs,
+		// Check the options before the root command looks up the login.
+		Args: cobra.MatchAll(cobra.NoArgs, o.validate),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run(cmd)
 		},
@@ -95,7 +96,7 @@ func newDeleteCmd() *cobra.Command {
 		"include-workspace",
 		"",
 		true,
-		"Delete workspace from REANA.",
+		"Delete workspace from REANA. A workflow is always deleted together with its workspace.",
 	)
 	f.BoolVarP(
 		&o.includeAllRuns,
@@ -113,6 +114,17 @@ Without this flag, deletion fails for runs in a restart series.`,
 	)
 
 	return cmd
+}
+
+func (o *deleteOptions) validate(cmd *cobra.Command, args []string) error {
+	if !o.includeWorkspace {
+		return errors.New(
+			"a workflow is always deleted together with its workspace, so " +
+				"--include-workspace=false is not supported.\nTo free disk " +
+				"space and keep the workflow, use `reana-client-go prune`",
+		)
+	}
+	return nil
 }
 
 func (o *deleteOptions) run(cmd *cobra.Command) error {
