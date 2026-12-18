@@ -224,6 +224,16 @@ func TestLs(t *testing.T) {
 			expected:  []string{"Field 'size': Must be at least 1."},
 			wantError: true,
 		},
+		"json and url": {
+			args:      []string{"-w", workflowName, "--json", "--url"},
+			expected:  []string{"--json and --url cannot be used together"},
+			wantError: true,
+		},
+		"url and json": {
+			args:      []string{"-w", workflowName, "--url", "--json"},
+			expected:  []string{"--json and --url cannot be used together"},
+			wantError: true,
+		},
 	}
 
 	for name, params := range tests {

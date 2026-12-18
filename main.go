@@ -36,7 +36,7 @@ func main() {
 				err.Error(),
 				displayer.Error,
 				false,
-				os.Stderr,
+				rootCmd,
 			)
 		}
 		os.Exit(1)

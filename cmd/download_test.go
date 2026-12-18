@@ -191,11 +191,13 @@ func TestFileDownload(t *testing.T) {
 				"fail-last.txt",
 				"-o", batchDir,
 			},
-			expected: []string{
-				"File fail-first.txt could not be downloaded: file does not exist",
+			expectedStdout: []string{
 				"File success-one.txt was successfully downloaded",
-				"File fail-middle.txt could not be downloaded: file does not exist",
 				"File success-two.txt was successfully downloaded",
+			},
+			expectedStderr: []string{
+				"File fail-first.txt could not be downloaded: file does not exist",
+				"File fail-middle.txt could not be downloaded: file does not exist",
 				"File fail-last.txt could not be downloaded: file does not exist",
 			},
 			wantError: true,
@@ -231,9 +233,11 @@ func TestFileDownload(t *testing.T) {
 				"success-after-write-failure.txt",
 				"-o", writeFailureDir,
 			},
-			expected: []string{
-				"File blocked could not be written",
+			expectedStdout: []string{
 				"File success-after-write-failure.txt was successfully downloaded",
+			},
+			expectedStderr: []string{
+				"File blocked could not be written",
 			},
 			wantError: true,
 		},

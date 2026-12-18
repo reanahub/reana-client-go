@@ -81,6 +81,9 @@ func newLsCmd() *cobra.Command {
 		Long:  lsDesc,
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if o.jsonOutput && o.displayURLs {
+				return fmt.Errorf("--json and --url cannot be used together")
+			}
 			o.serverURL = viper.GetString("server-url")
 			if len(args) > 0 {
 				o.fileName = args[0]

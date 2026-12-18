@@ -11,6 +11,7 @@ package displayer
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -182,6 +183,17 @@ func TestDisplayMessage(t *testing.T) {
 				"==> ERROR: ",
 			) + "test error\n",
 		},
+		"warning indented": {
+			msg:      "test warning indented",
+			msgType:  Warning,
+			indented: true,
+			expected: text.Colors{
+				text.FgYellow,
+				text.Bold,
+			}.Sprint(
+				"  -> WARNING: ",
+			) + "test warning indented\n",
+		},
 		"info": {
 			msg:      "test info",
 			msgType:  Info,
@@ -205,15 +217,60 @@ func TestDisplayMessage(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			DisplayMessage(test.msg, test.msgType, test.indented, buf)
-			result := buf.String()
+			streams := &testStreams{}
+			DisplayMessage(test.msg, test.msgType, test.indented, streams)
+			result, other := streams.err.String(), streams.out.String()
+			if test.msgType == Success {
+				result, other = other, result
+			}
 			if result != test.expected {
 				t.Fatalf("Expected: \"%s\", got: \"%s\"", test.expected, result)
+			}
+			if other != "" {
+				t.Fatalf("Expected nothing on the other stream, got: %q", other)
+			}
+
+			buf := new(bytes.Buffer)
+			WriteMessage(test.msg, test.msgType, test.indented, buf)
+			if buf.String() != test.expected {
+				t.Fatalf("Expected: %q, got: %q", test.expected, buf.String())
 			}
 		})
 	}
 }
+
+func TestDisplayMessageStreams(t *testing.T) {
+	tests := map[MessageType]bool{
+		Success: false,
+		Warning: true,
+		Error:   true,
+		Info:    true,
+	}
+	for messageType, toStderr := range tests {
+		for _, indented := range []bool{false, true} {
+			streams := &testStreams{}
+			DisplayMessage("message", messageType, indented, streams)
+			got := streams.err.Len() > 0
+			if got != toStderr || (streams.out.Len() > 0) == toStderr {
+				t.Errorf(
+					"%s (indented %t): stdout %q, stderr %q",
+					messageType,
+					indented,
+					streams.out.String(),
+					streams.err.String(),
+				)
+			}
+		}
+	}
+}
+
+type testStreams struct {
+	out, err bytes.Buffer
+}
+
+func (s *testStreams) OutOrStdout() io.Writer { return &s.out }
+
+func (s *testStreams) ErrOrStderr() io.Writer { return &s.err }
 
 func TestPrintColorable(t *testing.T) {
 	tests := map[string]struct {

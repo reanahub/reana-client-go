@@ -119,7 +119,7 @@ func (o *runOptions) run(cmd *cobra.Command) error {
 		"Creating a workflow...",
 		displayer.Info,
 		false,
-		out,
+		cmd,
 	)
 	workflow, err := (&createOptions{
 		token:          o.token,
@@ -133,12 +133,12 @@ func (o *runOptions) run(cmd *cobra.Command) error {
 	}
 	fmt.Fprintln(out, workflow)
 
-	displayer.DisplayMessage("Uploading files...", displayer.Info, false, out)
+	displayer.DisplayMessage("Uploading files...", displayer.Info, false, cmd)
 	if err := (&uploadOptions{token: o.token, workflow: workflow}).run(cmd, nil); err != nil {
 		return err
 	}
 
-	displayer.DisplayMessage("Starting workflow...", displayer.Info, false, out)
+	displayer.DisplayMessage("Starting workflow...", displayer.Info, false, cmd)
 	return (&startOptions{
 		token:      o.token,
 		serverURL:  o.serverURL,

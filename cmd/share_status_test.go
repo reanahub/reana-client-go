@@ -26,12 +26,22 @@ func TestShareStatus(t *testing.T) {
 				},
 			},
 			args: []string{"-w", workflowName},
-			expected: []string{
+			expectedStderr: []string{
 				fmt.Sprintf(
 					"Workflow %s is not shared with anyone.",
 					workflowName,
 				),
 			},
+		},
+		"json, not shared": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(shareStatusPathTemplate, workflowName): {
+					statusCode: http.StatusOK,
+				},
+			},
+			args:           []string{"-w", workflowName, "--json"},
+			expectedStdout: []string{"[]\n"},
+			unwanted:       []string{"not shared with anyone"},
 		},
 	}
 

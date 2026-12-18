@@ -136,8 +136,6 @@ func newValidateCmd() *cobra.Command {
 }
 
 func (o *validateOptions) run(cmd *cobra.Command) error {
-	out := cmd.OutOrStdout()
-
 	if o.pull && !o.environments {
 		return fmt.Errorf("`--pull` flag requires `--environments` flag")
 	}
@@ -149,7 +147,7 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 				"`--server-capabilities` flag is no longer needed and has no effect.",
 			displayer.Warning,
 			false,
-			out,
+			cmd,
 		)
 	}
 
@@ -157,7 +155,7 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 		fmt.Sprintf("Verifying REANA specification file... %s", o.file),
 		displayer.Info,
 		false,
-		out,
+		cmd,
 	)
 
 	// Refuse an incompatible server before any bundle is built or uploaded.
@@ -198,11 +196,11 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 	}
 
 	for _, warning := range report.Warnings {
-		displayer.DisplayMessage(warning.Message, displayer.Warning, true, out)
+		displayer.DisplayMessage(warning.Message, displayer.Warning, true, cmd)
 	}
 	if o.pull {
 		for _, message := range checkImagesLocally(report.Environments) {
-			displayer.DisplayMessage(message, displayer.Warning, true, out)
+			displayer.DisplayMessage(message, displayer.Warning, true, cmd)
 		}
 	}
 	if report.Valid {
@@ -210,7 +208,7 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 		if o.pull && report.EnvironmentsTruncated {
 			message = "Valid REANA specification file; local environment checks were incomplete."
 		}
-		displayer.DisplayMessage(message, displayer.Success, false, out)
+		displayer.DisplayMessage(message, displayer.Success, false, cmd)
 		return nil
 	}
 	for _, validationError := range report.Errors {
@@ -218,7 +216,7 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 			validationError.Message,
 			displayer.Error,
 			true,
-			out,
+			cmd,
 		)
 	}
 	return fmt.Errorf("%s is not a valid REANA specification", o.file)

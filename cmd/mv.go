@@ -89,7 +89,7 @@ func (o *mvOptions) run(cmd *cobra.Command) error {
 		fmt.Sprintf("%s was successfully moved to %s", o.source, o.target),
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 
 	return nil

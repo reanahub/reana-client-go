@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
+	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -122,13 +123,13 @@ func newLoginCmd() *cobra.Command {
 					normalized,
 					func(prompt auth.DevicePrompt) {
 						if prompt.VerificationURIComplete != "" {
-							cmd.Printf(
+							cmd.PrintErrf(
 								"Open the following URL to authenticate:\n%s\n",
 								prompt.VerificationURIComplete,
 							)
 							return
 						}
-						cmd.Printf(
+						cmd.PrintErrf(
 							"Open the following URL to authenticate:\n%s\nCode: %s\n",
 							prompt.VerificationURI,
 							prompt.UserCode,
@@ -137,7 +138,7 @@ func newLoginCmd() *cobra.Command {
 				)
 			} else {
 				_, err = manager.LoginBrowser(loginContext, normalized, explicitCallbackPort, func(authorizationURL string) {
-					cmd.Printf("Opening your browser to authenticate. If it does not open automatically, visit:\n%s\n", authorizationURL)
+					cmd.PrintErrf("Opening your browser to authenticate. If it does not open automatically, visit:\n%s\n", authorizationURL)
 				}, openBrowser)
 			}
 			if err != nil {
@@ -194,7 +195,7 @@ func newLogoutCmd() *cobra.Command {
 				return err
 			}
 			if warning != "" {
-				cmd.Printf("Warning: %s\n", warning)
+				displayer.DisplayMessage(warning, displayer.Warning, false, cmd)
 			}
 			cmd.Printf("Logged out from %s\n", serverURL)
 			return nil

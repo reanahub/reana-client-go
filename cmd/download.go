@@ -117,10 +117,6 @@ func (o *downloadOptions) run(cmd *cobra.Command, args []string) error {
 	log.Debugf("Download paths: %s", strings.Join(downloadPaths, ", "))
 
 	downloadFailed := false
-	failureOutput := cmd.OutOrStdout()
-	if o.outputPath == config.StdoutChar {
-		failureOutput = cmd.ErrOrStderr()
-	}
 	for _, file := range downloadPaths {
 		fileName, fileBuf, multipleFilesZipped, err := workflows.DownloadFile(
 			o.token,
@@ -140,7 +136,7 @@ func (o *downloadOptions) run(cmd *cobra.Command, args []string) error {
 				),
 				displayer.Error,
 				false,
-				failureOutput,
+				cmd,
 			)
 			continue
 		}
@@ -161,7 +157,7 @@ func (o *downloadOptions) run(cmd *cobra.Command, args []string) error {
 					),
 					displayer.Error,
 					false,
-					failureOutput,
+					cmd,
 				)
 			}
 			continue
@@ -173,7 +169,7 @@ func (o *downloadOptions) run(cmd *cobra.Command, args []string) error {
 				fmt.Sprintf("File %s could not be written: %s", fileName, err),
 				displayer.Error,
 				false,
-				failureOutput,
+				cmd,
 			)
 		}
 	}
@@ -247,7 +243,7 @@ func (o *downloadOptions) storeFileContent(
 		fmt.Sprintf("File %s was successfully downloaded.", fileName),
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 	return nil
 }

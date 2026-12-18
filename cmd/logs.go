@@ -11,7 +11,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 	"time"
@@ -112,6 +111,11 @@ func newLogsCmd() *cobra.Command {
 		Long:  logsDesc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if o.jsonOutput && o.follow {
+				return fmt.Errorf(
+					"--json and --follow cannot be used together",
+				)
+			}
 			api, err := client.ApiClient(o.token)
 			if err != nil {
 				return err
@@ -180,7 +184,7 @@ func newLogsCommandRunner(
 
 // run executes the logs command.
 func (r *logsCommandRunner) run(cmd *cobra.Command) error {
-	r.validateOptions(cmd.OutOrStdout())
+	r.validateOptions(cmd)
 
 	filters, err := parseLogsFilters(r.options.filters)
 	if err != nil {
@@ -214,7 +218,6 @@ func (r *logsCommandRunner) followLogs(
 ) error {
 	stepLength := len(steps)
 	var step, previousLogs string
-	stdout := cmd.OutOrStdout()
 
 	if stepLength > 0 {
 		step = steps[0]
@@ -225,7 +228,7 @@ func (r *logsCommandRunner) followLogs(
 			"Only one step can be followed at a time, ignoring additional steps.",
 			displayer.Warning,
 			false,
-			stdout,
+			cmd,
 		)
 		logsParams.SetSteps([]string{step})
 	}
@@ -243,7 +246,7 @@ func (r *logsCommandRunner) followLogs(
 			return err
 		}
 
-		fmt.Fprint(stdout, strings.TrimPrefix(newLogs, previousLogs))
+		fmt.Fprint(cmd.OutOrStdout(), strings.TrimPrefix(newLogs, previousLogs))
 
 		if slices.Contains(config.WorkflowCompletedStatuses, status) {
 			subject := "Workflow"
@@ -257,7 +260,7 @@ func (r *logsCommandRunner) followLogs(
 				),
 				displayer.Info,
 				false,
-				stdout,
+				cmd,
 			)
 			return nil
 		}
@@ -320,15 +323,7 @@ func (r *logsCommandRunner) getLogs(
 }
 
 // validateOptions validates the options of the logs command.
-func (r *logsCommandRunner) validateOptions(writer io.Writer) {
-	if r.options.jsonOutput && r.options.follow {
-		displayer.DisplayMessage(
-			"Ignoring --json as it cannot be used together with --follow.",
-			displayer.Warning,
-			false,
-			writer,
-		)
-	}
+func (r *logsCommandRunner) validateOptions(streams displayer.Streams) {
 	if r.options.interval < logsFollowMinInterval {
 		displayer.DisplayMessage(
 			fmt.Sprintf(
@@ -338,7 +333,7 @@ func (r *logsCommandRunner) validateOptions(writer io.Writer) {
 			),
 			displayer.Warning,
 			false,
-			writer,
+			streams,
 		)
 		r.options.interval = logsFollowDefautlInterval
 	}
@@ -512,7 +507,8 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 						"Component %s emitted no logs.",
 						entry.Component,
 					)
-					displayer.DisplayMessage(
+					// Part of the log report, so keep it on stdout.
+					displayer.WriteMessage(
 						msg,
 						displayer.Info,
 						false,
@@ -544,7 +540,7 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 				errMsg,
 				displayer.Error,
 				false,
-				cmd.ErrOrStderr(),
+				cmd,
 			)
 		}
 	}
@@ -588,7 +584,13 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 				displayLogItem(cmd, &logsItem, "Logs", jobItem.Status)
 			} else {
 				msg := fmt.Sprintf("Step %s emitted no logs.", jobNameOrId)
-				displayer.DisplayMessage(msg, displayer.Info, false, cmd.OutOrStdout())
+				// Part of the log report, so keep it on stdout.
+				displayer.WriteMessage(
+					msg,
+					displayer.Info,
+					false,
+					cmd.OutOrStdout(),
+				)
 			}
 		}
 	}

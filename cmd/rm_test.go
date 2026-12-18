@@ -27,12 +27,14 @@ func TestRm(t *testing.T) {
 				},
 			},
 			args: []string{"-w", workflowName, "files/*"},
-			expected: []string{
+			expectedStdout: []string{
 				"File files/one.py was successfully deleted",
 				"File files/two.py was successfully deleted",
+				"60 bytes freed up",
+			},
+			expectedStderr: []string{
 				"Something went wrong while deleting files/three.py",
 				"testing error in three.py",
-				"60 bytes freed up",
 			},
 			wantError: true,
 		},
@@ -60,7 +62,7 @@ func TestRm(t *testing.T) {
 				},
 			},
 			args: []string{"-w", workflowName, "files/*"},
-			expected: []string{
+			expectedStderr: []string{
 				"files/* did not match any existing file",
 			},
 			wantError: true,

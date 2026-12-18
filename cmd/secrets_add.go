@@ -129,7 +129,7 @@ func (o *secretsAddOptions) run(cmd *cobra.Command) error {
 		),
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 
 	return nil

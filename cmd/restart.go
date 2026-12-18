@@ -190,7 +190,7 @@ func (o *restartOptions) run(cmd *cobra.Command) error {
 		for _, warning := range restartResp.Payload.ValidationWarnings {
 			if warning != nil {
 				displayer.DisplayMessage(
-					warning.Message, displayer.Warning, true, cmd.OutOrStdout(),
+					warning.Message, displayer.Warning, true, cmd,
 				)
 			}
 		}
@@ -209,7 +209,7 @@ func (o *restartOptions) run(cmd *cobra.Command) error {
 		}
 		displayStartValidationWarnings(
 			startResp.Payload.ValidationWarnings,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 		currentStatus = startResp.Payload.Status
 	}
@@ -225,7 +225,7 @@ func (o *restartOptions) run(cmd *cobra.Command) error {
 			statusMsg,
 			displayer.Success,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 	} else {
 		return errors.New(statusMsg)

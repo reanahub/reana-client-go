@@ -10,7 +10,6 @@ package cmd
 
 import (
 	"errors"
-	"io"
 	"time"
 
 	"github.com/reanahub/reana-client-go/client"
@@ -121,7 +120,7 @@ func (o *startOptions) run(cmd *cobra.Command) error {
 		o.options, o.parameters, err = validateStartOptionsAndParams(
 			api.API,
 			o.token, o.workflow, o.options, o.parameters,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 		if err != nil {
 			return err
@@ -140,7 +139,7 @@ func (o *startOptions) run(cmd *cobra.Command) error {
 	}
 	displayStartValidationWarnings(
 		startResp.Payload.ValidationWarnings,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 
 	currentStatus := startResp.Payload.Status
@@ -156,7 +155,7 @@ func (o *startOptions) run(cmd *cobra.Command) error {
 			statusMsg,
 			displayer.Success,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 	} else {
 		return errors.New(statusMsg)
@@ -180,7 +179,7 @@ func (o *startOptions) run(cmd *cobra.Command) error {
 
 func displayStartValidationWarnings(
 	warnings []*models.WorkflowSubmissionResponseValidationWarningsItems0,
-	out io.Writer,
+	streams displayer.Streams,
 ) {
 	for _, warning := range warnings {
 		if warning == nil {
@@ -190,7 +189,7 @@ func displayStartValidationWarnings(
 			warning.Message,
 			displayer.Warning,
 			true,
-			out,
+			streams,
 		)
 	}
 }
@@ -202,7 +201,7 @@ func validateStartOptionsAndParams(
 	api *client.API,
 	token, workflow string,
 	options, inputParams map[string]string,
-	out io.Writer,
+	streams displayer.Streams,
 ) (validatedOptions map[string]string, validatedParams map[string]string, err error) {
 	params := operations.NewGetWorkflowParametersParams()
 	params.SetWorkflowIDOrName(workflow)
@@ -216,7 +215,7 @@ func validateStartOptionsAndParams(
 		paramsResp.Payload.Parameters,
 		options,
 		inputParams,
-		out,
+		streams,
 	)
 }
 
@@ -226,7 +225,7 @@ func validateOptionsAndParams(
 	workflowType string,
 	originalParams map[string]any,
 	options, inputParams map[string]string,
-	out io.Writer,
+	streams displayer.Streams,
 ) (validatedOptions map[string]string, validatedParams map[string]string, err error) {
 	validatedOptions, err = validator.ValidateOperationalOptions(
 		workflowType,
@@ -241,7 +240,7 @@ func validateOptionsAndParams(
 		originalParams,
 	)
 	for _, err := range errorList {
-		displayer.DisplayMessage(err.Error(), displayer.Error, false, out)
+		displayer.DisplayMessage(err.Error(), displayer.Error, false, streams)
 	}
 	return validatedOptions, validatedParams, nil
 }
@@ -277,7 +276,7 @@ func followWorkflowExecution(
 			statusMsg,
 			displayer.Success,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 	}
 
@@ -286,7 +285,7 @@ func followWorkflowExecution(
 			"Listing workflow output files...",
 			displayer.Info,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 		lsParams := lsOptions{
 			token:       token,

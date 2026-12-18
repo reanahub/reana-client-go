@@ -102,11 +102,14 @@ func (o *shareStatusOptions) run(cmd *cobra.Command) error {
 	}
 
 	if len(shareStatusResp.Payload.SharedWith) == 0 {
+		if o.jsonOutput {
+			return displayer.DisplayJsonOutput([]any{}, cmd.OutOrStdout())
+		}
 		displayer.DisplayMessage(
 			fmt.Sprintf("Workflow %s is not shared with anyone.", o.workflow),
 			displayer.Info,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 
 		return nil

@@ -100,7 +100,7 @@ func (o *rmOptions) run(cmd *cobra.Command) error {
 				),
 				displayer.Error,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 			continue
 		}
@@ -113,7 +113,7 @@ func (o *rmOptions) run(cmd *cobra.Command) error {
 				fmt.Sprintf("%s did not match any existing file", fileName),
 				displayer.Error,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 
@@ -124,7 +124,7 @@ func (o *rmOptions) run(cmd *cobra.Command) error {
 				fmt.Sprintf("File %s was successfully deleted.", file),
 				displayer.Success,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 		for file, errorInfo := range failed {
@@ -137,7 +137,7 @@ func (o *rmOptions) run(cmd *cobra.Command) error {
 				),
 				displayer.Error,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 		if freedSpace > 0 {
@@ -145,7 +145,7 @@ func (o *rmOptions) run(cmd *cobra.Command) error {
 				fmt.Sprintf("%d bytes freed up.", freedSpace),
 				displayer.Success,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 	}

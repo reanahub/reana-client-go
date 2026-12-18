@@ -134,7 +134,7 @@ func TestRunCreatesUploadsAndStartsWorkflow(t *testing.T) {
 			savedTestServer(t, server.URL, false)
 			viper.Set("server-url", server.URL)
 			t.Cleanup(viper.Reset)
-			out, err := ExecuteCommand(
+			out, errOut, err := executeCommandStreams(
 				NewRootCmd(),
 				"run",
 				"-t", "1234",
@@ -153,14 +153,26 @@ func TestRunCreatesUploadsAndStartsWorkflow(t *testing.T) {
 				)
 			}
 			for _, message := range []string{
-				"Creating a workflow...",
-				"analysis.1",
-				"Uploading files...",
-				"Starting workflow...",
+				"analysis.1\n",
 				"analysis.1 is running",
 			} {
 				if !strings.Contains(out, message) {
-					t.Errorf("expected %q in output, got %q", message, out)
+					t.Errorf("expected %q in stdout, got %q", message, out)
+				}
+			}
+			for _, message := range []string{
+				"Creating a workflow...",
+				"Uploading files...",
+				"Starting workflow...",
+			} {
+				if !strings.Contains(errOut, message) ||
+					strings.Contains(out, message) {
+					t.Errorf(
+						"expected %q only in stderr, got stdout %q, stderr %q",
+						message,
+						out,
+						errOut,
+					)
 				}
 			}
 		})

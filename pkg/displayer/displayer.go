@@ -110,9 +110,34 @@ func DisplayJsonOutput(output any, out io.Writer) error {
 	return nil
 }
 
-// DisplayMessage takes a message, a messageType (e.g. success or error) and displays it according to the color
-// associated with the messageType and whether it is indented or not.
+// Streams are the standard output and standard error of a command, such as
+// a *cobra.Command, so that tests can capture each of them separately.
+type Streams interface {
+	OutOrStdout() io.Writer
+	ErrOrStderr() io.Writer
+}
+
+// DisplayMessage displays a message with the colour of its type, and
+// indented or not. Success messages report the result of a command and go
+// to standard output. Errors, warnings and notes go to standard error, so
+// that they do not mix with the results that programs read.
 func DisplayMessage(
+	message string,
+	messageType MessageType,
+	indented bool,
+	streams Streams,
+) {
+	out := streams.ErrOrStderr()
+	if messageType == Success {
+		out = streams.OutOrStdout()
+	}
+	WriteMessage(message, messageType, indented, out)
+}
+
+// WriteMessage writes a message like DisplayMessage, but to the given writer
+// whatever its type. Use it only for messages that are part of the results
+// of a command, such as failed test scenarios.
+func WriteMessage(
 	message string,
 	messageType MessageType,
 	indented bool,

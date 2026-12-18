@@ -224,7 +224,7 @@ Scenario: workflow failed
 		}
 	})
 
-	output, err := ExecuteCommand(
+	output, errOutput, err := executeCommandStreams(
 		NewRootCmd(),
 		"test",
 		"-t", "1234",
@@ -234,10 +234,16 @@ Scenario: workflow failed
 	if !errors.Is(err, config.ErrEmpty) {
 		t.Fatalf("expected silent failure exit, got %v", err)
 	}
-	for _, expected := range []string{"ERROR", "0 passed, 1 failed"} {
+	// A failed scenario is a result, so it stays on standard output.
+	for _, expected := range []string{"ERROR", "Scenario", "0 passed, 1 failed"} {
 		if !strings.Contains(output, expected) {
-			t.Errorf("expected %q in output, got %q", expected, output)
+			t.Errorf("expected %q in stdout, got %q", expected, output)
 		}
+	}
+	heading := fmt.Sprintf("Testing file %q", feature)
+	if !strings.Contains(errOutput, heading) ||
+		strings.Contains(output, heading) {
+		t.Errorf("expected %q only in stderr, got %q", heading, errOutput)
 	}
 }
 

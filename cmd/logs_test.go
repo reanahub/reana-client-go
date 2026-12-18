@@ -47,6 +47,19 @@ func TestLogs(t *testing.T) {
 				"Logs:", "workflow 1 logs", "Step:", "job2",
 			},
 		},
+		"component without logs": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(logsPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "logs_empty_component_logs.json",
+				},
+			},
+			args: []string{"-w", workflowName},
+			expectedStdout: []string{
+				"Component: scheduler",
+				"Component scheduler emitted no logs.",
+			},
+		},
 		"without log information": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(logsPathTemplate, workflowName): {
@@ -117,7 +130,7 @@ func TestLogs(t *testing.T) {
 				},
 			},
 			args: []string{"-w", workflowName, "--filter", "step=3"},
-			expected: []string{
+			expectedStderr: []string{
 				"ERROR:", "The logs of step(s) 3 were not found, check for spelling mistakes in the step names",
 			},
 		},
@@ -134,7 +147,7 @@ func TestLogs(t *testing.T) {
 				"--filter",
 				"compute_backend=kubernetes",
 			},
-			expected: []string{"Step: 1", "Step 1 emitted no logs."},
+			expectedStdout: []string{"Step: 1", "Step 1 emitted no logs."},
 			unwanted: []string{
 				"job1",
 				"Workflow ID:", "workflow_1",
@@ -191,10 +204,10 @@ func TestLogs(t *testing.T) {
 					responseFile: "status_finished.json",
 				},
 			},
-			args: []string{"-w", workflowName, "--follow", "-i", "0"},
-			expected: []string{
+			args:           []string{"-w", workflowName, "--follow", "-i", "0"},
+			expectedStdout: []string{"workflow logs"},
+			expectedStderr: []string{
 				"Interval must be greater than or equal to 1, using default interval (10 s).",
-				"workflow logs",
 				"==> Workflow has completed, you might want to rerun the command without the --follow flag.",
 			},
 			unwanted: []string{
@@ -202,7 +215,7 @@ func TestLogs(t *testing.T) {
 				"step",
 			},
 		},
-		"follow job with multiple steps, size, interval and json flags": {
+		"follow job with multiple steps, size and interval flags": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(logsPathTemplate, workflowName): {
 					statusCode:   http.StatusOK,
@@ -216,7 +229,6 @@ func TestLogs(t *testing.T) {
 				"-w",
 				workflowName,
 				"--follow",
-				"--json",
 				"--filter",
 				"step=job1",
 				"--filter",
@@ -226,12 +238,18 @@ func TestLogs(t *testing.T) {
 				"-i",
 				"1",
 			},
-			expected: []string{
-				"Ignoring --json as it cannot be used together with --follow.",
-				"Only one step can be followed at a time, ignoring additional steps.",
+			expectedStdout: []string{
 				"workflow 1 logs",
+			},
+			expectedStderr: []string{
+				"Only one step can be followed at a time, ignoring additional steps.",
 				"Job has completed, you might want to rerun the command without the --follow flag.",
 			},
+		},
+		"follow with json": {
+			args:      []string{"-w", workflowName, "--follow", "--json"},
+			wantError: true,
+			expected:  []string{"--json and --follow cannot be used together"},
 		},
 		"follow job that does not exist": {
 			serverResponses: map[string]ServerResponse{

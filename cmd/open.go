@@ -132,10 +132,10 @@ func (o *openOptions) run(cmd *cobra.Command) error {
 		"Interactive session opened successfully",
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 	displayer.PrintColorable(sessionURI+"\n", cmd.OutOrStdout(), text.FgGreen)
-	cmd.Println(
+	cmd.PrintErrln(
 		"It could take several minutes to start the interactive session.",
 	)
 
@@ -146,7 +146,7 @@ func (o *openOptions) run(cmd *cobra.Command) error {
 	}
 	maxInactivityDays := infoResp.Payload.MaximumInteractiveSessionInactivityPeriod
 	if maxInactivityDays != nil && maxInactivityDays.Value != nil {
-		cmd.Println(
+		cmd.PrintErrln(
 			fmt.Sprintf(
 				"Please note that it will be automatically closed after %s days of inactivity.",
 				*maxInactivityDays.Value,

@@ -65,7 +65,7 @@ func TestShareRemove(t *testing.T) {
 				"-w", "invalid",
 				"--user", "bob@cern.ch",
 			},
-			expected: []string{
+			expectedStderr: []string{
 				"REANA_WORKON is set to invalid, but that workflow does not exist.",
 			},
 			wantError: true,
@@ -82,7 +82,7 @@ func TestShareRemove(t *testing.T) {
 				"--user", "bob@cern.ch",
 				"--json",
 			},
-			expected: []string{
+			expectedStdout: []string{
 				`"workflow": "invalid"`,
 				`"unshared_with": []`,
 				`"errors": [`,

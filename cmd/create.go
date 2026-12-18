@@ -120,15 +120,13 @@ func (o *createOptions) run(cmd *cobra.Command) error {
 
 // create creates a workflow and returns the canonical name assigned by the server.
 func (o *createOptions) create(cmd *cobra.Command) (string, error) {
-	out := cmd.OutOrStdout()
-
 	if o.skipValidation {
 		displayer.DisplayMessage(
 			"The specification is now always validated server-side; the "+
 				"`--skip-validation` flag is ignored.",
 			displayer.Warning,
 			false,
-			out,
+			cmd,
 		)
 	}
 
@@ -176,7 +174,7 @@ func (o *createOptions) create(cmd *cobra.Command) (string, error) {
 				warning.Message,
 				displayer.Warning,
 				true,
-				out,
+				cmd,
 			)
 		}
 	}

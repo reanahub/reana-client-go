@@ -126,7 +126,7 @@ func TestLoginDeviceCommandCompletesFullFlow(t *testing.T) {
 	defer server.Close()
 	trustAuthTestServer(t, server)
 
-	out, err := ExecuteCommand(
+	out, errOut, err := executeCommandStreams(
 		NewRootCmd(),
 		"login",
 		"--server-url",
@@ -134,13 +134,14 @@ func TestLoginDeviceCommandCompletesFullFlow(t *testing.T) {
 		"--headless",
 	)
 	if err != nil {
-		t.Fatalf("device login failed: %v, output=%s", err, out)
+		t.Fatalf("device login failed: %v, stderr=%s", err, errOut)
 	}
-	if !strings.Contains(out, "ABCD") {
-		t.Errorf("expected the user code in the output, got %q", out)
+	// The prompt is for the user, not for programs reading the result.
+	if !strings.Contains(errOut, "ABCD") || strings.Contains(out, "ABCD") {
+		t.Errorf("expected the user code only on stderr, got %q", errOut)
 	}
 	if !strings.Contains(out, "Logged in to "+server.URL) {
-		t.Errorf("expected a success message in the output, got %q", out)
+		t.Errorf("expected a success message on stdout, got %q", out)
 	}
 }
 
@@ -216,7 +217,7 @@ func TestLoginBrowserCommandCompletesFullFlow(t *testing.T) {
 		scriptDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 	)
 
-	out, err := ExecuteCommand(
+	out, errOut, err := executeCommandStreams(
 		NewRootCmd(),
 		"login",
 		"--server-url",
@@ -225,16 +226,20 @@ func TestLoginBrowserCommandCompletesFullFlow(t *testing.T) {
 		strconv.Itoa(port),
 	)
 	if err != nil {
-		t.Fatalf("browser login failed: %v, output=%s", err, out)
+		t.Fatalf("browser login failed: %v, stderr=%s", err, errOut)
 	}
+	// The prompt is for the user, not for programs reading the result.
 	if !strings.Contains(
-		out,
+		errOut,
 		url.QueryEscape("http://127.0.0.1:"+strconv.Itoa(port)+"/callback"),
 	) {
-		t.Errorf("expected the explicit callback port in %q", out)
+		t.Errorf("expected the explicit callback port in %q", errOut)
+	}
+	if strings.Contains(out, "Opening your browser") {
+		t.Errorf("expected the prompt only on stderr, got %q", out)
 	}
 	if !strings.Contains(out, "Logged in to "+server.URL) {
-		t.Errorf("expected a success message in the output, got %q", out)
+		t.Errorf("expected a success message on stdout, got %q", out)
 	}
 }
 
@@ -475,6 +480,42 @@ func TestLoginCommandCallbackPortReachesPortSelection(t *testing.T) {
 			t.Fatalf("expected a loopback redirect URI in %q", buffer.String())
 		}
 	})
+}
+
+func TestLogoutCommandWarnsOnStandardError(t *testing.T) {
+	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
+
+	server := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		},
+	))
+	defer server.Close()
+	trustAuthTestServer(t, server)
+
+	store, err := auth.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Put(server.URL, auth.Credentials{
+		ClientID:           "reana-cli",
+		RevocationEndpoint: server.URL + "/revoke",
+		AccessToken:        "access",
+		RefreshToken:       "refresh",
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, err := executeCommandStreams(NewRootCmd(), "logout")
+	if err != nil {
+		t.Fatalf("logout failed: %v, stderr=%s", err, errOut)
+	}
+	if out != "Logged out from "+server.URL+"\n" {
+		t.Errorf("expected only the result on stdout, got %q", out)
+	}
+	if !strings.Contains(errOut, "WARNING") {
+		t.Errorf("expected a warning on stderr, got %q", errOut)
+	}
 }
 
 func TestLogoutCommandRevokesAndClearsStoredCredentials(t *testing.T) {

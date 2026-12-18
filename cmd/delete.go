@@ -137,7 +137,7 @@ func (o *deleteOptions) run(cmd *cobra.Command) error {
 			fmt.Sprintf("Workflow run '%s' is already deleted.", fullName),
 			displayer.Info,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 		return nil
 	}
@@ -193,7 +193,7 @@ func (o *deleteOptions) deleteAllRuns(cmd *cobra.Command) error {
 		fmt.Sprintf("All workflows named '%s' have been deleted", name),
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 
 	return nil
@@ -221,7 +221,7 @@ func (o *deleteOptions) deleteSingleRun(
 		message,
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 	return nil
 }
@@ -360,7 +360,7 @@ func (o *deleteOptions) deleteRestartSeries(
 		),
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 	return nil
 }

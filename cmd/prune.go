@@ -116,6 +116,6 @@ func displayPrunePayload(
 		p.Message,
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 }

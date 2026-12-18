@@ -124,7 +124,7 @@ func (o *uploadOptions) run(cmd *cobra.Command, args []string) error {
 				),
 				displayer.Error,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 			continue
 		}
@@ -132,7 +132,7 @@ func (o *uploadOptions) run(cmd *cobra.Command, args []string) error {
 			fmt.Sprintf("File %s was successfully uploaded.", file),
 			displayer.Success,
 			false,
-			cmd.OutOrStdout(),
+			cmd,
 		)
 	}
 	if uploadFailed {
@@ -164,7 +164,7 @@ func (o *uploadOptions) collectFiles(
 							fmt.Sprintf("Ignoring symlink %s", path),
 							displayer.Info,
 							false,
-							cmd.OutOrStdout(),
+							cmd,
 						)
 					}
 					return nil

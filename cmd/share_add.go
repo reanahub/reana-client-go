@@ -195,7 +195,7 @@ func (o *shareAddOptions) run(cmd *cobra.Command) error {
 				),
 				displayer.Success,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 		for _, shareError := range shareErrors {
@@ -203,7 +203,7 @@ func (o *shareAddOptions) run(cmd *cobra.Command) error {
 				shareError,
 				displayer.Error,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 	}

@@ -218,7 +218,7 @@ func TestValidateWarnsServerCapabilitiesIsIgnored(t *testing.T) {
 	viper.Set("server-url", server.URL)
 	t.Cleanup(viper.Reset)
 
-	out, err := ExecuteCommand(
+	out, errOut, err := executeCommandStreams(
 		NewRootCmd(),
 		"validate",
 		"-t",
@@ -230,11 +230,20 @@ func TestValidateWarnsServerCapabilitiesIsIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validate failed: %v", err)
 	}
-	if !strings.Contains(out, "server-capabilities") {
+	if !strings.Contains(errOut, "server-capabilities") {
 		t.Errorf(
 			"expected a warning that --server-capabilities is ignored, got %q",
-			out,
+			errOut,
 		)
+	}
+	if !strings.Contains(errOut, "Verifying REANA specification file") {
+		t.Errorf("expected progress on stderr, got %q", errOut)
+	}
+	if !strings.Contains(out, "Valid REANA specification file.") {
+		t.Errorf("expected the result on stdout, got %q", out)
+	}
+	if strings.Contains(out, "WARNING") || strings.Contains(out, "Verifying") {
+		t.Errorf("expected no diagnostics on stdout, got %q", out)
 	}
 }
 

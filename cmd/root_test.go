@@ -50,15 +50,34 @@ func ExecuteCommand(
 	return buf.String(), errorhandler.HandleApiError(err)
 }
 
+// executeCommandStreams runs a command like ExecuteCommand, but returns its
+// standard output and standard error separately.
+func executeCommandStreams(
+	cmd *cobra.Command,
+	args ...string,
+) (stdout, stderr string, err error) {
+	outBuf, errBuf := new(bytes.Buffer), new(bytes.Buffer)
+	cmd.SetOut(outBuf)
+	cmd.SetErr(errBuf)
+	cmd.SetArgs(args)
+
+	err = cmd.Execute()
+
+	return outBuf.String(), errBuf.String(), errorhandler.HandleApiError(err)
+}
+
 type TestCmdParams struct {
 	cmd             string
 	serverResponses map[string]ServerResponse
 	args            []string
 	expected        []string
 	unwanted        []string
-	wantError       bool
-	serverURL       string
-	responseDelay   time.Duration
+	// expectedStdout and expectedStderr must appear in that stream only.
+	expectedStdout []string
+	expectedStderr []string
+	wantError      bool
+	serverURL      string
+	responseDelay  time.Duration
 }
 
 type ServerResponse struct {
@@ -200,7 +219,8 @@ func testCmdRun(t *testing.T, p TestCmdParams) {
 
 	rootCmd := NewRootCmd()
 	args := append([]string{p.cmd, "-t", "1234"}, p.args...)
-	output, err := ExecuteCommand(rootCmd, args...)
+	stdout, stderr, err := executeCommandStreams(rootCmd, args...)
+	output := stdout + stderr
 
 	if !p.wantError && err != nil {
 		t.Fatalf("Got unexpected error '%s'", err.Error())
@@ -222,6 +242,29 @@ func testCmdRun(t *testing.T, p TestCmdParams) {
 			)
 		}
 	}
+
+	checkStream := func(name, stream, other string, expected []string) {
+		for _, test := range expected {
+			if !strings.Contains(stream, test) {
+				t.Errorf(
+					"Expected '%s' in %s, instead got '%s'",
+					test,
+					name,
+					stream,
+				)
+			}
+			if strings.Contains(other, test) {
+				t.Errorf(
+					"Expected '%s' only in %s, also got '%s'",
+					test,
+					name,
+					other,
+				)
+			}
+		}
+	}
+	checkStream("stdout", stdout, stderr, p.expectedStdout)
+	checkStream("stderr", stderr, stdout, p.expectedStderr)
 
 	for _, forbidden := range p.unwanted {
 		if !p.wantError && strings.Contains(output, forbidden) {

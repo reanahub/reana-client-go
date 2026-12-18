@@ -106,7 +106,7 @@ func (o *stopOptions) run(cmd *cobra.Command) error {
 		message,
 		displayer.Success,
 		false,
-		cmd.OutOrStdout(),
+		cmd,
 	)
 	return nil
 }

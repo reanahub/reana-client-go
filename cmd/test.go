@@ -121,12 +121,12 @@ func (o *testOptions) run(cmd *cobra.Command) error {
 	failed := 0
 	out := cmd.OutOrStdout()
 	for _, testFile := range testFiles {
-		fmt.Fprintln(out)
+		fmt.Fprintln(cmd.ErrOrStderr())
 		displayer.DisplayMessage(
 			fmt.Sprintf("Testing file %q...", testFile),
 			displayer.Info,
 			false,
-			out,
+			cmd,
 		)
 		_, results, err := tester.ParseAndRun(
 			testFile,
@@ -157,7 +157,8 @@ func (o *testOptions) run(cmd *cobra.Command) error {
 				// a Gherkin precondition are reported in the passing total.
 				passed++
 			}
-			displayer.DisplayMessage(
+			// Failed scenarios are results too, so keep them on stdout.
+			displayer.WriteMessage(
 				fmt.Sprintf("Scenario %q", result.Scenario),
 				messageType,
 				true,

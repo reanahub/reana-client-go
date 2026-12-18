@@ -153,7 +153,7 @@ func (o *shareRemoveOptions) run(cmd *cobra.Command) error {
 				),
 				displayer.Success,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 		for _, unshareError := range unshareErrors {
@@ -161,7 +161,7 @@ func (o *shareRemoveOptions) run(cmd *cobra.Command) error {
 				unshareError,
 				displayer.Error,
 				false,
-				cmd.OutOrStdout(),
+				cmd,
 			)
 		}
 	}

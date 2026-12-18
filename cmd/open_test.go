@@ -38,9 +38,11 @@ func TestOpen(t *testing.T) {
 				},
 			},
 			args: []string{"-w", workflowName},
-			expected: []string{
+			expectedStdout: []string{
 				"Interactive session opened successfully",
 				"/test/jupyter?token=session-secret",
+			},
+			expectedStderr: []string{
 				"It could take several minutes to start the interactive session.",
 				"Please note that it will be automatically closed after 7 days of inactivity.",
 			},
