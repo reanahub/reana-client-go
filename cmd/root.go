@@ -161,7 +161,6 @@ func NewRootCmd() *cobra.Command {
 }
 
 func (o *rootOptions) run(cmd *cobra.Command) error {
-	auth.ResetTLSWarning()
 	client.SetAuthManager(nil)
 	parent := cmd.Parent()
 	if cmd.Name() != "help" && cmd.Name() != "version" &&

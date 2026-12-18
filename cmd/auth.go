@@ -154,6 +154,14 @@ func newLoginCmd() *cobra.Command {
 				normalized,
 				status,
 			)
+			if status == "disabled" {
+				displayer.DisplayMessage(
+					auth.TLSDisabledWarning(normalized),
+					displayer.Warning,
+					false,
+					cmd,
+				)
+			}
 			return nil
 		},
 	}

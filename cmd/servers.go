@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
+	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	"github.com/spf13/cobra"
 )
@@ -47,6 +48,14 @@ func newServerAddCmd() *cobra.Command {
 				return err
 			}
 			cmd.Printf("Saved REANA server: %s (not selected)\n", server)
+			if choice != nil && !*choice {
+				displayer.DisplayMessage(
+					auth.TLSDisabledWarning(server),
+					displayer.Warning,
+					false,
+					cmd,
+				)
+			}
 			return nil
 		},
 	}

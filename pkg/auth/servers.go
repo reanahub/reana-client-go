@@ -182,7 +182,6 @@ func (m *Manager) RemoveServer(
 				return err
 			}
 			defer client.CloseIdleConnections()
-			warnTLSVerification(client, server)
 			if warning := revokeWithClient(ctx, client, server, metadataFromCredentials(entry), entry.RefreshToken); warning != "" {
 				return ForServer(
 					server, "server-remove argument",

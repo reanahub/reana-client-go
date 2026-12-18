@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,15 +32,12 @@ func captureTLSWarning(t *testing.T) *bytes.Buffer {
 	logger := log.StandardLogger()
 	previousOutput := logger.Out
 	logger.SetOutput(output)
-	tlsWarningOnce = sync.Once{}
-	t.Cleanup(func() {
-		logger.SetOutput(previousOutput)
-		tlsWarningOnce = sync.Once{}
-	})
+	t.Cleanup(func() { logger.SetOutput(previousOutput) })
 	return output
 }
 
-func TestNewHTTPClientWarnsOnceWhenVerificationDisabled(t *testing.T) {
+// Commands do not warn about verification that the user disabled at login.
+func TestNewHTTPClientDoesNotWarnWhenVerificationDisabled(t *testing.T) {
 	output := captureTLSWarning(t)
 	savedTestServer(t, "https://reana.example.org", false)
 	t.Setenv(caCertsEnv, "")
@@ -52,8 +48,17 @@ func TestNewHTTPClientWarnsOnceWhenVerificationDisabled(t *testing.T) {
 	if _, err := NewHTTPClient("https://reana.example.org"); err != nil {
 		t.Fatal(err)
 	}
-	if count := strings.Count(output.String(), "disabled for"); count != 1 {
-		t.Fatalf("warning count = %d, output = %q", count, output.String())
+	manager, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := manager.NewHTTPClient("https://reana.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.CloseIdleConnections()
+	if output.Len() != 0 {
+		t.Fatalf("disabled verification warned: %q", output.String())
 	}
 }
 
@@ -137,7 +142,6 @@ func TestNewHTTPClientKeepsVerificationAndCABundlePrecedenceSilent(
 		t.Fatalf("enabled verification warned: %q", output.String())
 	}
 
-	tlsWarningOnce = sync.Once{}
 	savedTestServer(t, "https://reana.example.org", false)
 	caPath := t.TempDir() + "/invalid-ca.pem"
 	if err := os.WriteFile(caPath, []byte("not a certificate"), 0o600); err != nil {
@@ -273,5 +277,21 @@ func TestAPIClientReplacesFailedConnection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTLSDisabledWarningQuotesServerURL(t *testing.T) {
+	tests := map[string]string{
+		"https://reana.example.org": "https://reana.example.org",
+		"https://[::1]:30443":       "'https://[::1]:30443'",
+	}
+	for serverURL, argument := range tests {
+		want := "login --server " + argument + " --tls-verify"
+		if got := TLSDisabledWarning(serverURL); !strings.Contains(got, want) {
+			t.Errorf("warning %q does not contain %q", got, want)
+		}
+	}
+	if got := shellQuote("it's"); got != `'it'"'"'s'` {
+		t.Errorf("shellQuote(\"it's\") = %s", got)
 	}
 }

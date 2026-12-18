@@ -289,7 +289,6 @@ func (m *Manager) Discover(
 	if err := m.configure(normalized); err != nil {
 		return Metadata{}, err
 	}
-	warnTLSVerification(m.HTTPClient, normalized)
 	response, err := m.HTTPClient.Do(req)
 	if err != nil {
 		return Metadata{}, ConnectionError(normalized, normalized, err)
@@ -429,7 +428,6 @@ func generatePKCE() (pkcePair, error) {
 // Select per request so an external endpoint or another cluster stays strict.
 func (m *Manager) httpClientForURL(serverURL, endpoint string) *http.Client {
 	if sameHTTPSOrigin(serverURL, endpoint) {
-		warnTLSVerification(m.HTTPClient, serverURL)
 		return m.HTTPClient
 	}
 	return m.IdPHTTPClient

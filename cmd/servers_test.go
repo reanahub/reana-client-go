@@ -28,6 +28,39 @@ func serverCommand(t *testing.T, args ...string) string {
 	return output
 }
 
+func TestServerAddWarnsWhenVerificationIsDisabled(t *testing.T) {
+	tests := map[string]struct {
+		args   []string
+		warned bool
+	}{
+		"no-tls-verify": {args: []string{"--no-tls-verify"}, warned: true},
+		"default":       {},
+		"tls-verify":    {args: []string{"--tls-verify"}},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
+			t.Setenv("REANA_SERVER_URL", "")
+			t.Setenv("REANA_SERVER_TLS_VERIFY", "")
+			t.Setenv("REANA_SERVER_CA_CERTS", "")
+			viper.Reset()
+			args := append([]string{"server-add", "b.example"}, test.args...)
+			out, errOut, err := executeCommandStreams(NewRootCmd(), args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, "Saved REANA server: https://b.example") {
+				t.Errorf("expected the result on stdout, got %q", out)
+			}
+			hint := "reana-client-go login --server https://b.example --tls-verify"
+			if strings.Contains(errOut, hint) != test.warned ||
+				strings.Contains(out, hint) {
+				t.Errorf("stdout %q, stderr %q", out, errOut)
+			}
+		})
+	}
+}
+
 func TestSavedServerCommands(t *testing.T) {
 	t.Setenv("REANA_CLIENT_CONFIG", t.TempDir()+"/credentials.json")
 	t.Setenv("REANA_SERVER_URL", "")

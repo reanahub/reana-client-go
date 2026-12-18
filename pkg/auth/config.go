@@ -20,12 +20,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	log "github.com/sirupsen/logrus"
 )
 
 const (
@@ -34,8 +33,6 @@ const (
 	tlsVerifyEnv           = "REANA_SERVER_TLS_VERIFY"
 	retiredLoopbackPortEnv = "REANA_CLIENT_LOGIN_LOOPBACK_PORT"
 )
-
-var tlsWarningOnce sync.Once
 
 // NormalizeServerURL returns the canonical credential-store key for a server.
 func NormalizeServerURL(serverURL string) (string, error) {
@@ -105,11 +102,7 @@ func NewHTTPClient(serverURLs ...string) (*http.Client, error) {
 	if len(serverURLs) > 0 {
 		serverURL = serverURLs[0]
 	}
-	client, err := serverHTTPClient(serverURL, nil)
-	if err == nil {
-		warnTLSVerification(client, serverURL)
-	}
-	return client, err
+	return serverHTTPClient(serverURL, nil)
 }
 
 // TLSVerify resolves the effective policy after applying a CA bundle override.
@@ -269,7 +262,6 @@ func (m *Manager) apiClient(key apiClientKey) (*http.Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		warnTLSVerification(client, key.serverURL)
 		transport, ok := client.Transport.(*http.Transport)
 		if !ok {
 			return nil, errors.New("unexpected REANA HTTP transport")
@@ -304,15 +296,35 @@ func TLSStatus(serverURL string, explicit *bool) (string, error) {
 	return tlsStatus(verify), nil
 }
 
+// TLSDisabledWarning describes disabled verification when the user saves this
+// choice. Commands do not warn about it later.
+func TLSDisabledWarning(serverURL string) string {
+	return fmt.Sprintf(
+		"TLS certificate verification is disabled for %s and stays disabled "+
+			"for all commands. To enable it, run "+
+			"`reana-client-go login --server %s --tls-verify`.",
+		serverURL,
+		shellQuote(serverURL),
+	)
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
+
+// shellQuote quotes a word for POSIX shells, as Python's shlex.quote does,
+// so that suggested commands also work for IPv6 server URLs.
+func shellQuote(word string) string {
+	if shellSafe.MatchString(word) {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'"'"'`) + "'"
+}
+
 func tlsStatus(verify bool) string {
 	if !verify {
 		return "disabled"
 	}
 	return "enabled"
 }
-
-// ResetTLSWarning starts a new CLI invocation's warning lifetime.
-func ResetTLSWarning() { tlsWarningOnce = sync.Once{} }
 
 // NewStrictHTTPClient verifies identity-provider certificates regardless of
 // saved REANA bypass settings, while still trusting REANA_SERVER_CA_CERTS.
@@ -382,16 +394,6 @@ func newHTTPClient(verify bool) (*http.Client, error) {
 			return http.ErrUseLastResponse
 		},
 	}, nil
-}
-
-func warnTLSVerification(client *http.Client, serverURL string) {
-	transport, ok := client.Transport.(*http.Transport)
-	if ok && transport.TLSClientConfig != nil &&
-		transport.TLSClientConfig.InsecureSkipVerify {
-		tlsWarningOnce.Do(
-			func() { log.Warnf("TLS certificate verification is disabled for %s.", serverURL) },
-		)
-	}
 }
 
 // CheckRetiredEnvironment rejects stale exports before using a saved destination.

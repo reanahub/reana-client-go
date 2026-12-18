@@ -142,7 +142,9 @@ func TestFirstLoginSavesBypassAndReloginInheritsIt(t *testing.T) {
 				}),
 			)
 			defer server.Close()
-			output, err := ExecuteCommand(
+			hint := "reana-client-go login --server " + server.URL +
+				" --tls-verify"
+			output, errOutput, err := executeCommandStreams(
 				NewRootCmd(),
 				"login",
 				"--headless",
@@ -154,16 +156,30 @@ func TestFirstLoginSavesBypassAndReloginInheritsIt(t *testing.T) {
 				!strings.Contains(output, "TLS verification: disabled") {
 				t.Fatalf("login = %s, %v", output, err)
 			}
+			if !strings.Contains(errOutput, hint) {
+				t.Fatalf("login did not warn on stderr: %q", errOutput)
+			}
 			store, _ := auth.NewStore()
 			entry, err := store.Get(server.URL)
 			if err != nil || entry.TLS == nil || *entry.TLS.Verify {
 				t.Fatalf("policy not saved: %+v, %v", entry, err)
 			}
-			if _, err := ExecuteCommand(NewRootCmd(), "login", "--headless"); err != nil {
+			// Later logins inherit the choice, and remind the user of it.
+			_, errOutput, err = executeCommandStreams(
+				NewRootCmd(),
+				"login",
+				"--headless",
+			)
+			if err != nil {
 				t.Fatalf("re-login lost saved settings: %v", err)
 			}
+			if !strings.Contains(errOutput, hint) {
+				t.Fatalf("re-login did not warn on stderr: %q", errOutput)
+			}
+			// Other commands do not warn.
 			if output, err := ExecuteCommand(NewRootCmd(), "ping"); err != nil ||
-				!strings.Contains(output, "TLS verification: disabled") {
+				!strings.Contains(output, "TLS verification: disabled") ||
+				strings.Contains(output, "certificate verification is disabled") {
 				t.Fatalf("saved ping = %s, %v", output, err)
 			}
 			trustAuthTestServer(t, server)
@@ -171,8 +187,17 @@ func TestFirstLoginSavesBypassAndReloginInheritsIt(t *testing.T) {
 				!strings.Contains(output, "TLS verification: enabled") {
 				t.Fatalf("CA ping = %s, %v", output, err)
 			}
-			if _, err := ExecuteCommand(NewRootCmd(), "login", "--headless", "--tls-verify"); err != nil {
+			_, errOutput, err = executeCommandStreams(
+				NewRootCmd(),
+				"login",
+				"--headless",
+				"--tls-verify",
+			)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if strings.Contains(errOutput, hint) {
+				t.Fatalf("login with verification warned: %q", errOutput)
 			}
 			entry, _ = store.Get(server.URL)
 			if !*entry.TLS.Verify {
