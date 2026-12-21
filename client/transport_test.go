@@ -657,12 +657,30 @@ func TestIdleWatchdogDoesNotExpireAfterStop(t *testing.T) {
 	}
 }
 
+func TestIdleTimeoutBodyFailsWhenResponseEndsAfterStall(t *testing.T) {
+	// The server ends the response normally after the client has given up.
+	watchdog, _ := dueWatchdog(t, context.Background())
+	watchdog.fire()
+	body := &idleTimeoutBody{
+		body:     io.NopCloser(strings.NewReader("partial")),
+		watchdog: watchdog,
+		cancel:   func() {},
+	}
+	_, err := io.ReadAll(body)
+	var stalledError *ResponseStalledError
+	if !errors.As(err, &stalledError) {
+		t.Fatalf("expected stalled response error, got %v", err)
+	}
+}
+
 func TestIdleWatchdogKeepsErrorsOfEndedParentContext(t *testing.T) {
 	parent, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 	watchdog, _ := dueWatchdog(t, parent)
 	watchdog.fire()
-	if err := watchdog.explain(context.Canceled); err != context.Canceled {
-		t.Fatalf("expected the parent context error, got %v", err)
+	for _, err := range []error{context.Canceled, io.EOF} {
+		if got := watchdog.explain(err); got != context.Canceled {
+			t.Fatalf("expected the parent context error, got %v", got)
+		}
 	}
 }

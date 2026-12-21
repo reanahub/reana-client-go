@@ -282,16 +282,21 @@ func (watchdog *idleWatchdog) stop() {
 	watchdog.timer.Stop()
 }
 
-// explain replaces the cancellation error of an expired watchdog, but keeps
-// the errors of a request whose own context has ended.
+// explain replaces the error of a request cancelled by an expired watchdog,
+// including the end of data, because a server may end its response normally
+// when it notices the cancellation. The error of the request's own context
+// takes precedence.
 func (watchdog *idleWatchdog) explain(err error) error {
 	watchdog.mutex.Lock()
 	expired := watchdog.expired
 	watchdog.mutex.Unlock()
-	if err != nil && expired && watchdog.parent.Err() == nil {
-		return &ResponseStalledError{Timeout: watchdog.timeout}
+	if err == nil || !expired {
+		return err
 	}
-	return err
+	if parentErr := watchdog.parent.Err(); parentErr != nil {
+		return parentErr
+	}
+	return &ResponseStalledError{Timeout: watchdog.timeout}
 }
 
 // idleTimeoutRequestBody counts request data read for sending as progress.
@@ -321,7 +326,6 @@ func (body *idleTimeoutBody) Read(buffer []byte) (int, error) {
 	}
 	if err == io.EOF {
 		body.watchdog.stop()
-		return read, err
 	}
 	return read, body.watchdog.explain(err)
 }
