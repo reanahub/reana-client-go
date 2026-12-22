@@ -39,6 +39,50 @@ func (function roundTripFunc) RoundTrip(
 	return function(request)
 }
 
+func TestSetREANAUserAgent(t *testing.T) {
+	previousVersion := ClientVersion
+	t.Cleanup(func() { ClientVersion = previousVersion })
+
+	for _, test := range []struct {
+		version string
+		want    string
+	}{
+		{"v1.0.0", "reana-client-go/1.0.0"},
+		{"1.0.0", "reana-client-go/1.0.0"},
+		{"v1.0.0-alpha.1", "reana-client-go/1.0.0-alpha.1"},
+	} {
+		t.Run(test.version, func(t *testing.T) {
+			ClientVersion = test.version
+			request := httptest.NewRequest(
+				http.MethodGet,
+				"https://reana.example.org/api/ping",
+				nil,
+			)
+			request.Header.Set("Authorization", "Bearer token")
+			request.Header.Set("User-Agent", "old-agent")
+
+			setREANAUserAgent(request)
+
+			if got := request.UserAgent(); got != test.want {
+				t.Errorf("User-Agent = %q, want %q", got, test.want)
+			}
+			if got := request.Header.Get("Authorization"); got != "Bearer token" {
+				t.Errorf("Authorization = %q, want Bearer token", got)
+			}
+
+			request.Header = nil
+			setREANAUserAgent(request)
+			if got := request.UserAgent(); got != test.want {
+				t.Errorf(
+					"User-Agent with nil headers = %q, want %q",
+					got,
+					test.want,
+				)
+			}
+		})
+	}
+}
+
 func jsonResponse(status int, body string) *http.Response {
 	return &http.Response{
 		StatusCode: status,
@@ -1969,6 +2013,15 @@ func TestDiscoverReturnsErrorForNonSuccessStatus(t *testing.T) {
 func discovery404Manager(t *testing.T, ping roundTripFunc) *Manager {
 	t.Helper()
 	return testManager(t, func(request *http.Request) (*http.Response, error) {
+		wantAgent := "reana-client-go/" + strings.TrimPrefix(ClientVersion, "v")
+		if got := request.UserAgent(); got != wantAgent {
+			t.Errorf(
+				"User-Agent for %s = %q, want %q",
+				request.URL.Path,
+				got,
+				wantAgent,
+			)
+		}
 		switch request.URL.Path {
 		case discoveryPath:
 			return jsonResponse(http.StatusNotFound, `{}`), nil

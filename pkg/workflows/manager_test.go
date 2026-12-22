@@ -236,6 +236,13 @@ func TestUploadFileUsesLocalName(t *testing.T) {
 	useWorkflowServer(
 		t,
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			wantAgent := "reana-client-go/" + strings.TrimPrefix(
+				auth.ClientVersion,
+				"v",
+			)
+			if got := r.UserAgent(); got != wantAgent {
+				t.Errorf("upload User-Agent = %q, want %q", got, wantAgent)
+			}
 			assertUploadedFile(t, r, "input.txt", "input")
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"message":"uploaded"}`))

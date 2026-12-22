@@ -67,6 +67,18 @@ func TestAPIClientUsesBearerWithoutQueryOverLoopbackHTTP(t *testing.T) {
 	server := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			requestReceived = true
+			wantAgent := "reana-client-go/" + strings.TrimPrefix(
+				auth.ClientVersion,
+				"v",
+			)
+			if got := r.UserAgent(); got != wantAgent {
+				t.Errorf(
+					"User-Agent for %s = %q, want %q",
+					r.URL.Path,
+					got,
+					wantAgent,
+				)
+			}
 			if got := r.Header.Get("Authorization"); got != "Bearer jwt-override" {
 				t.Errorf(
 					"Authorization = %q, want %q",

@@ -84,7 +84,13 @@ func TestStrictHTTPClientIgnoresServerTLSVerify(t *testing.T) {
 func TestManagerScopesTLSVerification(t *testing.T) {
 	var issuerRequests atomic.Int32
 	issuer := httptest.NewTLSServer(http.HandlerFunc(
-		func(w http.ResponseWriter, _ *http.Request) {
+		func(w http.ResponseWriter, r *http.Request) {
+			if got := r.UserAgent(); !strings.HasPrefix(
+				got,
+				"reana-client-go/",
+			) {
+				t.Errorf("external issuer received User-Agent %q", got)
+			}
 			issuerRequests.Add(1)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"access"}`))
@@ -215,6 +221,18 @@ func TestBundledIssuerLoginRefreshAndLogout(t *testing.T) {
 	var revocations int
 	server := httptest.NewTLSServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			wantAgent := "reana-client-go/" + strings.TrimPrefix(
+				ClientVersion,
+				"v",
+			)
+			if got := r.UserAgent(); got != wantAgent {
+				t.Errorf(
+					"User-Agent for %s = %q, want %q",
+					r.URL.Path,
+					got,
+					wantAgent,
+				)
+			}
 			mutex.Lock()
 			defer mutex.Unlock()
 			w.Header().Set("Content-Type", "application/json")

@@ -225,6 +225,8 @@ func (t *apiTransport) RoundTrip(
 	request *http.Request,
 ) (*http.Response, error) {
 	transport := t.transport()
+	request = request.Clone(request.Context())
+	setREANAUserAgent(request)
 	response, err := transport.RoundTrip(request)
 	if err != nil {
 		t.replace(transport)

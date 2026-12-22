@@ -55,6 +55,16 @@ const (
 // ClientVersion is reported when refusing a server; set by the CLI at start-up.
 var ClientVersion = "unknown"
 
+func setREANAUserAgent(request *http.Request) {
+	if request.Header == nil {
+		request.Header = make(http.Header)
+	}
+	request.Header.Set(
+		"User-Agent",
+		"reana-client-go/"+strings.TrimPrefix(ClientVersion, "v"),
+	)
+}
+
 // AuthenticationError is an authentication failure suitable for CLI output.
 type AuthenticationError struct {
 	Message string
@@ -289,6 +299,7 @@ func (m *Manager) Discover(
 	if err := m.configure(normalized); err != nil {
 		return Metadata{}, err
 	}
+	setREANAUserAgent(req)
 	response, err := m.HTTPClient.Do(req)
 	if err != nil {
 		return Metadata{}, ConnectionError(normalized, normalized, err)
@@ -345,6 +356,7 @@ func (m *Manager) pingServer(
 	if err != nil {
 		return nil
 	}
+	setREANAUserAgent(req)
 	response, err := m.HTTPClient.Do(req)
 	if err != nil {
 		return nil
@@ -452,6 +464,7 @@ func (m *Manager) postForm(
 	if err := m.configure(serverURL); err != nil {
 		return nil, err
 	}
+	setREANAUserAgent(req)
 	response, err := m.httpClientForURL(serverURL, endpoint).Do(req)
 	if err != nil {
 		return nil, ConnectionError(serverURL, endpoint, err)
@@ -1283,6 +1296,7 @@ func revokeWithClient(
 		)
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	setREANAUserAgent(request)
 	response, err := client.Do(request)
 	if err != nil {
 		return ConnectionError(
