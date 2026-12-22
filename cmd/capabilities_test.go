@@ -75,8 +75,10 @@ func TestLegacyServerIsRefusedBeforeAnyUpload(t *testing.T) {
 			) {
 				t.Errorf("expected the capability in the error, got %v", err)
 			}
-			if !strings.Contains(err.Error(), "upgrade the REANA cluster") {
-				t.Errorf("expected upgrade guidance, got %v", err)
+			// The advice does not assume that the server is the outdated side.
+			if !strings.Contains(err.Error(), "newer or older than this one") ||
+				strings.Contains(err.Error(), "upgrade the REANA cluster") {
+				t.Errorf("expected neutral version advice, got %v", err)
 			}
 			// The refusal happens after /api/ping and before any operation, so
 			// the bundle is never built or uploaded.

@@ -34,6 +34,12 @@ func HandleApiError(err error) error {
 	if errors.As(err, &authenticationError) {
 		return err
 	}
+	// The server's message is already the text of the error, after any
+	// context that callers added.
+	var serverError *client.ServerError
+	if errors.As(err, &serverError) {
+		return err
+	}
 	var transportError *url.Error
 	if errors.As(err, &transportError) {
 		return auth.ConnectionError(

@@ -9,7 +9,9 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/reanahub/reana-client-go/client"
@@ -91,8 +93,12 @@ func (o *secretsDeleteOptions) run(cmd *cobra.Command) error {
 // handleSecretsDeleteApiError handles the API error if the secrets were not found, displaying a human friendly message.
 // Otherwise, return the same error.
 func handleSecretsDeleteApiError(err error) error {
-	notFoundErr, isNotFoundErr := err.(*operations.DeleteSecretsNotFound)
-	if isNotFoundErr {
+	var notFoundErr *operations.DeleteSecretsNotFound
+	// Only a list of names says which secrets are missing.
+	if errors.As(err, &notFoundErr) && len(notFoundErr.Payload) > 0 &&
+		!slices.ContainsFunc(notFoundErr.Payload, func(name string) bool {
+			return strings.TrimSpace(name) == ""
+		}) {
 		return fmt.Errorf(
 			"secrets %s do not exist. Nothing was deleted",
 			strings.Join(notFoundErr.Payload, ", "),

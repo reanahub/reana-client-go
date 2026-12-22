@@ -27,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/reanahub/reana-client-go/pkg/serverreply"
 )
 
 const (
@@ -38,6 +40,9 @@ const (
 	deviceFlowMax             = time.Hour
 	loopbackCallbackURL       = "/callback"
 	loopbackPortMetadataField = "reana_cli_loopback_port"
+	// maxErrorReplyBytes limits how much of an error reply is read for the
+	// server's explanation.
+	maxErrorReplyBytes = 1024 * 1024
 )
 
 // CallbackPortFlag is the login option that overrides the callback port of
@@ -309,12 +314,18 @@ func (m *Manager) Discover(
 		return Metadata{}, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorReplyBytes))
 		response.Body.Close()
 		message := fmt.Sprintf(
 			"could not discover authentication metadata from %s: HTTP %d",
 			normalized,
 			response.StatusCode,
 		)
+		// Newer servers may explain why, for example that a newer client is
+		// needed, and login is the first thing that users of a client try.
+		if explanation := serverreply.Explanation(body); explanation != "" {
+			message += "\n" + explanation
+		}
 		if response.StatusCode == http.StatusNotFound {
 			message = m.explainMissingDiscovery(ctx, normalized, message)
 		}

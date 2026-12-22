@@ -23,6 +23,7 @@ import (
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
+	"github.com/reanahub/reana-client-go/pkg/serverreply"
 	"github.com/reanahub/reana-client-go/pkg/validator"
 )
 
@@ -219,15 +220,17 @@ func uploadFileAs(
 	if err != nil {
 		return "", fmt.Errorf("could not read upload response: %w", err)
 	}
+	if response.StatusCode < http.StatusOK ||
+		response.StatusCode >= http.StatusMultipleChoices {
+		return "", errors.New(serverreply.Message(
+			response.StatusCode, response.Status, responseBody,
+		))
+	}
 	var payload struct {
 		Message string `json:"message"`
 	}
 	if err := json.Unmarshal(responseBody, &payload); err != nil {
 		return "", fmt.Errorf("could not decode upload response: %w", err)
-	}
-	if response.StatusCode < http.StatusOK ||
-		response.StatusCode >= http.StatusMultipleChoices {
-		return "", fmt.Errorf("%s", payload.Message)
 	}
 	return payload.Message, nil
 }

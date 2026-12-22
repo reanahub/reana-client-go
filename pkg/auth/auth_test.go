@@ -2008,6 +2008,42 @@ func TestDiscoverReturnsErrorForNonSuccessStatus(t *testing.T) {
 	}
 }
 
+func TestDiscoverShowsServerMessage(t *testing.T) {
+	const message = "This server needs reana-client-go 1.7 or newer."
+	for _, status := range []int{
+		http.StatusBadRequest,
+		http.StatusUpgradeRequired,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+	} {
+		manager := testManager(t, func(*http.Request) (*http.Response, error) {
+			if status == http.StatusBadGateway {
+				// A proxy page, which is not JSON.
+				return &http.Response{
+					StatusCode: status,
+					Header:     http.Header{"Content-Type": {"text/html"}},
+					Body: io.NopCloser(strings.NewReader(
+						"<html><h1>" + message + "</h1></html>",
+					)),
+				}, nil
+			}
+			return jsonResponse(status, `{"message":"`+message+`"}`), nil
+		})
+		_, err := manager.Discover(
+			context.Background(),
+			"https://reana.example.org",
+		)
+		if err == nil || !strings.Contains(err.Error(), message) ||
+			!strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", status)) {
+			t.Errorf(
+				"expected the server's message for %d, got %v",
+				status,
+				err,
+			)
+		}
+	}
+}
+
 // discovery404Manager returns a manager whose server 404s on discovery and
 // answers the ping with the given handler.
 func discovery404Manager(t *testing.T, ping roundTripFunc) *Manager {

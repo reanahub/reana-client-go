@@ -13,6 +13,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 )
 
 // workflowSpecificationBundlesCapability is advertised by servers that load and
@@ -48,10 +49,12 @@ func requireSpecificationBundleSupport(api *client.API) error {
 		version = fmt.Sprintf(" (version %s)", payload.ReanaServerVersion)
 	}
 	return fmt.Errorf(
-		"the connected REANA server%s does not support the server-side workflow "+
-			"specification validation protocol used by this client (missing %q); "+
-			"please upgrade the REANA cluster, or use a REANA client release that "+
-			"matches it",
+		"this reana-client-go %s and the connected REANA server%s do not "+
+			"support the same way of uploading workflow specifications "+
+			"(missing %q); install a reana-client-go version that matches the "+
+			"server, which may be newer or older than this one, or ask the "+
+			"administrators of the REANA server which version to use",
+		auth.ClientVersion,
 		version,
 		workflowSpecificationBundlesCapability,
 	)

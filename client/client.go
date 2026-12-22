@@ -521,6 +521,9 @@ func newAPIClient(
 		},
 	)
 	apiTransport.Consumers["application/zip"] = runtime.ByteStreamConsumer()
+	// Read JSON replies of any JSON media type, such as
+	// application/problem+json, which newer servers or proxies may send.
+	apiTransport.MatchSuffix = true
 
 	log.Info("Connecting to ", normalized)
 
@@ -544,6 +547,9 @@ func (transport *untimedOperationTransport) Submit(
 	operation *runtime.ClientOperation,
 ) (any, error) {
 	untimed := *operation
+	if operation.Reader != nil {
+		untimed.Reader = serverErrorReader(operation.Reader)
+	}
 	params := operation.Params
 	untimed.Params = runtime.ClientRequestWriterFunc(
 		func(request runtime.ClientRequest, registry strfmt.Registry) error {

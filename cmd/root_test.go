@@ -945,3 +945,116 @@ func TestExitCodeTellsUsageErrorsApart(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandsShowMessagesOfNewerServers(t *testing.T) {
+	const message = "This server needs reana-client-go 1.7 or newer for this command."
+	replies := map[string]struct {
+		contentType, body, expected string
+	}{
+		"json": {
+			"application/json",
+			`{"message":"` + message + `"}`,
+			message,
+		},
+		"problem-json": {
+			"application/problem+json",
+			`{"message":"` + message + `"}`,
+			message,
+		},
+		"html": {
+			"text/html",
+			"<html><body><h1>Upgrade</h1><p>" + message + "</p></body></html>",
+			"426 Upgrade Required: Upgrade " + message,
+		},
+	}
+	commands := map[string][]string{
+		"ping":           {"ping"},
+		"info":           {"info"},
+		"list":           {"list"},
+		"create":         {"create", "-f", "reana.yaml"},
+		"validate":       {"validate", "-f", "reana.yaml"},
+		"status":         {"status", "-w", "wf"},
+		"upload":         {"upload", "-w", "wf", "input.txt"},
+		"download":       {"download", "-w", "wf", "input.txt"},
+		"ls":             {"ls", "-w", "wf"},
+		"quota-show":     {"quota-show", "--resource", "disk"},
+		"secrets-list":   {"secrets-list"},
+		"secrets-delete": {"secrets-delete", "SECRET"},
+	}
+
+	for replyName, reply := range replies {
+		for name, args := range commands {
+			t.Run(replyName+"/"+name, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				writeFile(t, "reana.yaml", "workflow:\n  type: serial\n")
+				writeFile(t, "input.txt", "input")
+				// A newer server answers with a status that the client's
+				// OpenAPI specification does not declare.
+				server := httptest.NewTLSServer(withPingFunc(
+					func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Content-Type", reply.contentType)
+						w.WriteHeader(http.StatusUpgradeRequired)
+						_, _ = w.Write([]byte(reply.body))
+					},
+				))
+				t.Cleanup(server.Close)
+				savedTestServer(t, server.URL, false)
+				viper.Set("server-url", server.URL)
+				t.Cleanup(viper.Reset)
+
+				out, err := ExecuteCommand(
+					NewRootCmd(), append(args, "-t", "1234")...,
+				)
+				if err == nil {
+					t.Fatal("expected the command to fail")
+				}
+				// Commands handling several files report each failure in
+				// their output.
+				if !strings.Contains(out+err.Error(), reply.expected) {
+					t.Errorf(
+						"expected %q, got %q and error %q",
+						reply.expected, out, err,
+					)
+				}
+			})
+		}
+	}
+}
+
+func TestSecretsDeleteNamesOnlyListedSecrets(t *testing.T) {
+	for body, expected := range map[string]string{
+		`["SECRET"]`:          "secrets SECRET do not exist",
+		`[{"name":"SECRET"}]`: `404 Not Found: [{"name":"SECRET"}]`,
+		`[null]`:              "404 Not Found: [null]",
+		`[]`:                  "404 Not Found: []",
+		`{"message":"Gone"}`:  "Gone",
+	} {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewTLSServer(withPingFunc(
+				func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = w.Write([]byte(body))
+				},
+			))
+			t.Cleanup(server.Close)
+			savedTestServer(t, server.URL, false)
+			viper.Set("server-url", server.URL)
+			t.Cleanup(viper.Reset)
+
+			_, err := ExecuteCommand(
+				NewRootCmd(), "secrets-delete", "SECRET", "-t", "1234",
+			)
+			if err == nil || !strings.Contains(err.Error(), expected) {
+				t.Errorf("expected %q, got %v", expected, err)
+			}
+		})
+	}
+}
+
+func writeFile(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
