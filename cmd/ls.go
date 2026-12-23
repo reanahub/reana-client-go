@@ -203,6 +203,8 @@ func displayLsFiles(
 	jsonOutput bool,
 	humanReadable bool,
 ) error {
+	// Human-readable units are only for terminal output.
+	humanReadable = humanReadable && !jsonOutput
 	var df dataframe.DataFrame
 	for _, col := range header {
 		colSeries := buildLsSeries(col, humanReadable)
@@ -216,6 +218,9 @@ func displayLsFiles(
 			case "name":
 				value = file.Name
 			case "size":
+				if file.Size == nil || (jsonOutput && file.Size.Raw == -1) {
+					break
+				}
 				if humanReadable {
 					value = file.Size.HumanReadable
 				} else {

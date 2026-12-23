@@ -9,10 +9,18 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/formatter"
+	"github.com/spf13/cobra"
 
 	"github.com/reanahub/reana-client-go/pkg/config"
 
@@ -704,6 +712,359 @@ func TestGetProgressField(t *testing.T) {
 			got := getProgressField(test.value)
 			if got != test.expected {
 				t.Errorf("got %s, expected %s", got, test.expected)
+			}
+		})
+	}
+}
+
+func decodeJSONOutputRows(t *testing.T, out *bytes.Buffer) []map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	decoder := json.NewDecoder(out)
+	decoder.UseNumber()
+	if err := decoder.Decode(&rows); err != nil {
+		t.Fatalf("invalid JSON output: %v", err)
+	}
+	if rows == nil {
+		t.Fatal("JSON output must be an array, not null")
+	}
+	return rows
+}
+
+func TestListJSONSharedWith(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		format         []string
+		sort           string
+		omitRecipients bool
+		empty          bool
+	}{
+		{name: "all columns", sort: "name"},
+		{name: "selected column", format: []string{"shared_with"}, sort: "name"},
+		{name: "filtered workflow", format: []string{"name=a", "shared_with"}, sort: "name"},
+		{name: "sort recipients", sort: "shared_with"},
+		{name: "recipients not selected", format: []string{"name"}, sort: "name", omitRecipients: true},
+		{name: "empty list", sort: "name", empty: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var payload operations.GetWorkflowsOKBody
+			err := json.Unmarshal([]byte(`{"items":[
+                {"name":"a.1","shared_with":["alice@example.org","bob@example.org"]},
+                {"name":"b.1","shared_with":[]},
+                {"name":"c.1"}
+            ]}`), &payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.empty {
+				payload.Items = nil
+			}
+			out := new(bytes.Buffer)
+			cmd := &cobra.Command{}
+			cmd.SetOut(out)
+			err = displayListPayload(
+				cmd,
+				&payload,
+				[]string{"name", "shared_with"},
+				formatter.ParseFormatParameters(
+					test.format,
+					true,
+				),
+				"",
+				nil,
+				test.sort,
+				true,
+				false,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := decodeJSONOutputRows(t, out)
+			want := []any{
+				[]any{},
+				[]any{},
+				[]any{"alice@example.org", "bob@example.org"},
+			}
+			if test.sort == "shared_with" {
+				want = []any{want[2], want[0], want[1]}
+			}
+			if len(test.format) > 1 {
+				want = want[2:]
+			}
+			if test.empty {
+				want = nil
+			}
+			if len(rows) != len(want) {
+				t.Fatalf("got %d rows, want %d", len(rows), len(want))
+			}
+			for i, row := range rows {
+				for key := range row {
+					if key != "name" && key != "shared_with" {
+						t.Errorf("internal column leaked into JSON: %s", key)
+					}
+				}
+				if test.omitRecipients {
+					if _, ok := row["shared_with"]; ok {
+						t.Error("unselected recipients column leaked into JSON")
+					}
+					continue
+				}
+				if !reflect.DeepEqual(row["shared_with"], want[i]) {
+					t.Errorf(
+						"row %d shared_with = %#v, want %#v",
+						i,
+						row["shared_with"],
+						want[i],
+					)
+				}
+				if len(test.format) == 1 {
+					if _, ok := row["name"]; ok {
+						t.Error("unselected name column leaked into JSON")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestListJSONWorkspaceSizes(t *testing.T) {
+	for _, humanReadable := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("human-readable=%t", humanReadable),
+			func(t *testing.T) {
+				defer func() {
+					if value := recover(); value != nil {
+						t.Fatalf("workspace size rendering panicked: %v", value)
+					}
+				}()
+				var payload operations.GetWorkflowsOKBody
+				err := json.Unmarshal([]byte(`{"items":[
+                {"name":"unknown.1","size":{"raw":-1,"human_readable":""}},
+                {"name":"empty.1","size":{"raw":0,"human_readable":"0 Bytes"}},
+                {"name":"missing.1"},
+                {"name":"known.1","size":{"raw":2590,"human_readable":"2.59 KB"}}
+            ]}`), &payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := new(bytes.Buffer)
+				cmd := &cobra.Command{}
+				cmd.SetOut(out)
+				err = displayListPayload(
+					cmd,
+					&payload,
+					[]string{"name", "run_number", "size"},
+					nil,
+					"",
+					nil,
+					"size",
+					true,
+					humanReadable,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows := decodeJSONOutputRows(t, out)
+				if len(rows) != 4 {
+					t.Fatalf("got %d rows, want 4", len(rows))
+				}
+				want := []any{json.Number("2590"), json.Number("0"), nil, nil}
+				for i, row := range rows {
+					if row["size"] != want[i] {
+						t.Errorf(
+							"row %d size = %#v, want %#v",
+							i,
+							row["size"],
+							want[i],
+						)
+					}
+					if row["run_number"] != "1" {
+						t.Errorf(
+							"unexpected run number: %#v",
+							row["run_number"],
+						)
+					}
+				}
+			},
+		)
+	}
+}
+
+func TestListRejectsInternalFormatColumn(t *testing.T) {
+	for _, format := range [][]string{
+		{"_reana_source_row"},
+		{"shared_with", "_reana_source_row"},
+		{"shared_with", "_reana_source_row=0"},
+	} {
+		t.Run(fmt.Sprint(format), func(t *testing.T) {
+			defer func() {
+				if value := recover(); value != nil {
+					t.Fatalf(
+						"invalid format panicked instead of returning an error: %v",
+						value,
+					)
+				}
+			}()
+			var payload operations.GetWorkflowsOKBody
+			if err := json.Unmarshal([]byte(`{"items":[{"name":"a.1","shared_with":["alice@example.org"]}]}`), &payload); err != nil {
+				t.Fatal(err)
+			}
+			out := new(bytes.Buffer)
+			cmd := &cobra.Command{}
+			cmd.SetOut(out)
+			err := displayListPayload(
+				cmd,
+				&payload,
+				[]string{"name", "shared_with"},
+				formatter.ParseFormatParameters(
+					format,
+					true,
+				),
+				"",
+				nil,
+				"name",
+				true,
+				false,
+			)
+			if err == nil {
+				t.Fatal("internal format column was accepted")
+			}
+			if !strings.Contains(
+				err.Error(),
+				"invalid value for 'format column'",
+			) {
+				t.Errorf("expected a format validation error, got %v", err)
+			}
+			if out.Len() != 0 {
+				t.Errorf(
+					"invalid format produced JSON output: %s",
+					out.String(),
+				)
+			}
+		})
+	}
+}
+
+func TestListValidatesSortAgainstPublicHeader(t *testing.T) {
+	for _, sortColumn := range []string{
+		"_reana_source_row",
+		"_REANA_SOURCE_ROW",
+		"NaMe",
+	} {
+		t.Run(sortColumn, func(t *testing.T) {
+			var payload operations.GetWorkflowsOKBody
+			if err := json.Unmarshal([]byte(`{"items":[
+				{"name":"a.1","shared_with":["alice@example.org"]},
+				{"name":"b.1","shared_with":["bob@example.org"]}
+			]}`), &payload); err != nil {
+				t.Fatal(err)
+			}
+			out, warnings := new(bytes.Buffer), new(bytes.Buffer)
+			cmd := &cobra.Command{}
+			cmd.SetOut(out)
+			cmd.SetErr(warnings)
+			if err := displayListPayload(cmd, &payload, []string{"name", "shared_with"}, nil, "", nil, sortColumn, true, false); err != nil {
+				t.Fatal(err)
+			}
+			rows := decodeJSONOutputRows(t, out)
+			if len(rows) != 2 {
+				t.Fatalf("got %d rows, want 2", len(rows))
+			}
+			wantNames := []string{"a", "b"}
+			if sortColumn == "NaMe" {
+				wantNames = []string{"b", "a"}
+				if warnings.Len() != 0 {
+					t.Errorf("public sort produced warning: %s", warnings)
+				}
+			} else if want := "Warning: sort operation was aborted, column '_reana_source_row' does not exist\n"; warnings.String() != want {
+				t.Errorf("warning = %q, want %q", warnings.String(), want)
+			}
+			for i, row := range rows {
+				if row["name"] != wantNames[i] {
+					t.Errorf(
+						"row %d name = %v, want %s",
+						i,
+						row["name"],
+						wantNames[i],
+					)
+				}
+				address := "alice@example.org"
+				if wantNames[i] == "b" {
+					address = "bob@example.org"
+				}
+				if !reflect.DeepEqual(row["shared_with"], []any{address}) {
+					t.Errorf(
+						"row %d has incorrect recipients: %#v",
+						i,
+						row["shared_with"],
+					)
+				}
+				if _, ok := row["_reana_source_row"]; ok {
+					t.Error("internal source row leaked into JSON")
+				}
+			}
+		})
+	}
+}
+
+func TestListJSONSparseProgress(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		progress string
+		expected string
+	}{
+		{"missing object", "null", "-/-"},
+		{"empty object", "{}", "-/-"},
+		{"total only", `{"total":{"total":5}}`, "-/5"},
+		{"finished only", `{"finished":{"total":2}}`, "2/-"},
+		{"zero counts", `{"total":{"total":0},"finished":{"total":0}}`, "-/-"},
+		{"both counts", `{"total":{"total":5},"finished":{"total":2}}`, "2/5"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			defer func() {
+				if value := recover(); value != nil {
+					t.Fatalf("sparse progress caused a panic: %v", value)
+				}
+			}()
+			var payload operations.GetWorkflowsOKBody
+			input := fmt.Sprintf(
+				`{"items":[{"name":"a.1","created":"2026-12-23T00:00:00","status":"created","progress":%s}]}`,
+				test.progress,
+			)
+			if err := json.Unmarshal([]byte(input), &payload); err != nil {
+				t.Fatal(err)
+			}
+			out := new(bytes.Buffer)
+			cmd := &cobra.Command{}
+			cmd.SetOut(out)
+			header := buildListHeader(
+				"batch",
+				false,
+				false,
+				true,
+				true,
+				false,
+				"",
+				"",
+			)
+			if err := displayListPayload(cmd, &payload, header, nil, "", nil, "created", true, false); err != nil {
+				t.Fatal(err)
+			}
+			rows := decodeJSONOutputRows(t, out)
+			if len(rows) != 1 {
+				t.Fatalf("got %d rows, want 1", len(rows))
+			}
+			if rows[0]["progress"] != test.expected {
+				t.Errorf(
+					"progress = %#v, want %q",
+					rows[0]["progress"],
+					test.expected,
+				)
+			}
+			for _, field := range []string{"started", "ended", "duration"} {
+				if rows[0][field] != nil {
+					t.Errorf("%s = %#v, want null", field, rows[0][field])
+				}
 			}
 		})
 	}

@@ -11,6 +11,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/reanahub/reana-client-go/client"
@@ -332,12 +333,24 @@ func displayListPayload(
 	sortColumn string,
 	jsonOutput, humanReadable bool,
 ) error {
+	// Validate user selections before adding any internal dataframe columns.
+	if err := formatter.ValidateFormatColumns(formatFilters, header); err != nil {
+		return err
+	}
+	sortColumn = strings.ToLower(sortColumn)
+	publicSortColumn := slices.Contains(header, sortColumn)
+	// JSON always uses bytes, irrespective of terminal display options.
+	humanReadable = humanReadable && !jsonOutput
 	var df dataframe.DataFrame
 	readableToRaw := make(map[string]int64)
 	for _, col := range header {
 		colSeries := buildListSeries(col, humanReadable)
 		for _, workflow := range p.Items {
 			name, runNumber := workflows.GetNameAndRunNumber(workflow.Name)
+			progress := workflow.Progress
+			if progress == nil {
+				progress = &operations.GetWorkflowsOKBodyItemsItems0Progress{}
+			}
 			var value any
 
 			switch col {
@@ -346,6 +359,10 @@ func displayListPayload(
 			case "user":
 				value = workflow.User
 			case "size":
+				if workflow.Size == nil ||
+					(jsonOutput && workflow.Size.Raw == -1) {
+					break
+				}
 				if humanReadable {
 					value = workflow.Size.HumanReadable
 					readableToRaw[value.(string)] = workflow.Size.Raw
@@ -353,16 +370,24 @@ func displayListPayload(
 					value = int(workflow.Size.Raw)
 				}
 			case "progress":
-				progress := workflow.Progress
-				finishedInfo := getProgressField(progress.Finished.Total)
-				totalInfo := getProgressField(progress.Total.Total)
-				value = finishedInfo + "/" + totalInfo
+				var finishedJobs, totalJobs int64
+				if progress.Finished != nil {
+					finishedJobs = progress.Finished.Total
+				}
+				if progress.Total != nil {
+					totalJobs = progress.Total.Total
+				}
+				value = getProgressField(
+					finishedJobs,
+				) + "/" + getProgressField(
+					totalJobs,
+				)
 			case "duration":
 				var err error
 				value, err = workflows.GetDuration(
-					workflow.Progress.RunStartedAt,
-					workflow.Progress.RunFinishedAt,
-					workflow.Progress.RunStoppedAt,
+					progress.RunStartedAt,
+					progress.RunFinishedAt,
+					progress.RunStoppedAt,
 				)
 				if err != nil {
 					return err
@@ -374,9 +399,9 @@ func displayListPayload(
 			case "created":
 				value = workflow.Created
 			case "started":
-				value = getOptionalStringField(workflow.Progress.RunStartedAt)
+				value = getOptionalStringField(progress.RunStartedAt)
 			case "ended":
-				value = getOptionalStringField(workflow.Progress.RunFinishedAt)
+				value = getOptionalStringField(progress.RunFinishedAt)
 			case "status":
 				value = workflow.Status
 			case "session_type":
@@ -424,13 +449,39 @@ func displayListPayload(
 		df = df.CBind(dataframe.New(colSeries))
 	}
 
-	df, err := formatter.SortDataFrame(
-		df,
-		sortColumn,
-		true,
-		readableToRaw,
-		humanReadable,
-	)
+	// Keep source-row identities through sorting and filtering so JSON can
+	// restore array values that the scalar dataframe cannot represent.
+	const sourceRowColumn = "_reana_source_row"
+	restoreRecipients := jsonOutput && df.Col("shared_with").Err == nil
+	if restoreRecipients {
+		indices := make([]int, len(p.Items))
+		for i := range indices {
+			indices[i] = i
+		}
+		df = df.Mutate(series.New(indices, series.Int, sourceRowColumn))
+		if len(formatFilters) > 0 {
+			filters := append([]formatter.FormatFilter{}, formatFilters...)
+			formatFilters = append(
+				filters,
+				formatter.ParseFormatParameters(
+					[]string{sourceRowColumn},
+					false,
+				)...)
+		}
+	}
+
+	var err error
+	if publicSortColumn {
+		df, err = formatter.SortDataFrame(
+			df,
+			sortColumn,
+			true,
+			readableToRaw,
+			humanReadable,
+		)
+	} else {
+		err = fmt.Errorf("column '%s' does not exist", sortColumn)
+	}
 	if err != nil {
 		displayer.DisplayMessage(
 			fmt.Sprintf("sort operation was aborted, %s", err),
@@ -445,7 +496,19 @@ func displayListPayload(
 	}
 
 	if jsonOutput {
-		err := displayer.DisplayJsonOutput(df.Maps(), cmd.OutOrStdout())
+		rows := df.Maps()
+		if restoreRecipients {
+			for _, row := range rows {
+				if _, selected := row["shared_with"]; selected {
+					index := row[sourceRowColumn].(int)
+					row["shared_with"] = append(
+						[]string{},
+						p.Items[index].SharedWith...)
+				}
+				delete(row, sourceRowColumn)
+			}
+		}
+		err := displayer.DisplayJsonOutput(rows, cmd.OutOrStdout())
 		if err != nil {
 			return err
 		}

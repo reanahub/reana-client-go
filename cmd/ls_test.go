@@ -9,9 +9,15 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
+
+	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/formatter"
+	"github.com/spf13/cobra"
 
 	"github.com/go-gota/gota/series"
 )
@@ -282,5 +288,61 @@ func TestBuildLsSeries(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestLsJSONRawSizes(t *testing.T) {
+	for _, humanReadable := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("human-readable=%t", humanReadable),
+			func(t *testing.T) {
+				defer func() {
+					if value := recover(); value != nil {
+						t.Fatalf("file size rendering panicked: %v", value)
+					}
+				}()
+				var payload operations.GetFilesOKBody
+				err := json.Unmarshal([]byte(`{"items":[
+                {"name":"result.txt","size":{"raw":2590,"human_readable":"2.59 KB"}},
+                {"name":"empty.txt","size":{"raw":0,"human_readable":"0 Bytes"}},
+                {"name":"unknown.txt"}
+            ]}`), &payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := new(bytes.Buffer)
+				cmd := &cobra.Command{}
+				cmd.SetOut(out)
+				err = displayLsFiles(
+					cmd,
+					&payload,
+					[]string{"name", "size"},
+					formatter.ParseFormatParameters(
+						[]string{"size"},
+						true,
+					),
+					true,
+					humanReadable,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows := decodeJSONOutputRows(t, out)
+				if len(rows) != 3 {
+					t.Fatalf("got %d rows, want 3", len(rows))
+				}
+				want := []any{json.Number("2590"), json.Number("0"), nil}
+				for i, row := range rows {
+					if row["size"] != want[i] {
+						t.Errorf(
+							"row %d size = %#v, want %#v",
+							i,
+							row["size"],
+							want[i],
+						)
+					}
+				}
+			},
+		)
 	}
 }

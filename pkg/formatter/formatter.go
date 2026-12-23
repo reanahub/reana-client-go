@@ -51,6 +51,19 @@ func ParseFormatParameters(
 	return parsedFilters
 }
 
+// ValidateFormatColumns checks format selections against the public columns.
+func ValidateFormatColumns(
+	formatFilters []FormatFilter,
+	columns []string,
+) error {
+	for _, filter := range formatFilters {
+		if err := validator.ValidateChoice(filter.column, columns, "format column"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // FormatDataFrame formats a dataFrame according to the formatFilters provided.
 // The formatFilters can be previously obtained with ParseFormatParameters.
 func FormatDataFrame(
@@ -61,11 +74,11 @@ func FormatDataFrame(
 		return df, nil
 	}
 
+	if err := ValidateFormatColumns(formatFilters, df.Names()); err != nil {
+		return df, err
+	}
 	var newCols []series.Series
 	for _, filter := range formatFilters {
-		if err := validator.ValidateChoice(filter.column, df.Names(), "format column"); err != nil {
-			return df, err
-		}
 		newCols = append(newCols, df.Col(filter.column))
 	}
 	df = dataframe.New(newCols...)
