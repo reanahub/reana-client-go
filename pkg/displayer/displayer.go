@@ -13,11 +13,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 
 	"github.com/reanahub/reana-client-go/pkg/config"
 
 	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/jedib0t/go-pretty/v6/text"
+	"golang.org/x/term"
 )
 
 // MessageType represents a type of message to be displayed (e.g. success and error).
@@ -30,14 +33,35 @@ const (
 	Info
 )
 
-// String return the string representation of the MessageType.
+// String returns the label of the MessageType, such as "Warning".
 func (m MessageType) String() string {
-	return []string{"SUCCESS", "WARNING", "ERROR", "INFO"}[m]
+	return []string{"Success", "Warning", "Error", "Info"}[m]
 }
 
-// Color returns a text color according to the MessageType.
+// Color returns the colour of the label or arrow of the MessageType.
 func (m MessageType) Color() text.Color {
-	return []text.Color{text.FgGreen, text.FgYellow, text.FgRed, text.FgCyan}[m]
+	return []text.Color{text.Reset, text.FgYellow, text.FgRed, text.FgBlue}[m]
+}
+
+// IsTerminal reports whether out is a terminal. Tests can replace it.
+var IsTerminal = func(out io.Writer) bool {
+	file, ok := out.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
+
+// ColourDisabled reports whether NO_COLOR asks for output without colour,
+// whatever its value.
+func ColourDisabled() bool {
+	return os.Getenv("NO_COLOR") != ""
+}
+
+// Style returns str with the given colours when out is a terminal, unless
+// NO_COLOR is set.
+func Style(out io.Writer, str string, colorOptions ...text.Color) string {
+	if ColourDisabled() || !IsTerminal(out) {
+		return str
+	}
+	return text.Colors(colorOptions).Sprint(str)
 }
 
 // JobStatusToColor Maps the different job status to a matching color. Can be used with PrintColorable.
@@ -117,10 +141,15 @@ type Streams interface {
 	ErrOrStderr() io.Writer
 }
 
-// DisplayMessage displays a message with the colour of its type, and
-// indented or not. Success messages report the result of a command and go
-// to standard output. Errors, warnings and notes go to standard error, so
-// that they do not mix with the results that programs read.
+// DisplayMessage displays a message according to its type. Notes (Info)
+// are "==>" headings that say what is happening; only their first line is
+// bold. Success messages are regular lines with the results, indented under
+// the heading above them if asked. Warnings and errors start with "Warning:"
+// and "Error:".
+//
+// Success messages go to standard output. Errors, warnings and notes go to
+// standard error, so that they do not mix with the results that programs
+// read.
 func DisplayMessage(
 	message string,
 	messageType MessageType,
@@ -136,36 +165,40 @@ func DisplayMessage(
 
 // WriteMessage writes a message like DisplayMessage, but to the given writer
 // whatever its type. Use it only for messages that are part of the results
-// of a command, such as failed test scenarios.
+// of a command, such as the notes of a log report.
 func WriteMessage(
 	message string,
 	messageType MessageType,
 	indented bool,
 	out io.Writer,
 ) {
-	prefix := config.LeadingMark
-	if indented {
-		prefix = "  ->"
+	switch messageType {
+	case Info:
+		title, body, hasBody := strings.Cut(message, "\n")
+		line := Style(out, config.LeadingMark, text.Bold, messageType.Color()) +
+			" " + Style(out, title, text.Bold)
+		if hasBody {
+			line += "\n" + body
+		}
+		fmt.Fprintln(out, line)
+	case Warning, Error:
+		label := Style(
+			out,
+			messageType.String()+":",
+			text.Bold,
+			messageType.Color(),
+		)
+		fmt.Fprintln(out, label, message)
+	default:
+		if indented {
+			message = "  " + message
+		}
+		fmt.Fprintln(out, message)
 	}
-
-	if messageType == Info && !indented {
-		msg := text.Bold.Sprintf("%s %s\n", prefix, message)
-		fmt.Fprint(out, msg)
-		return
-	}
-
-	PrintColorable(
-		fmt.Sprintf("%s %s: ", prefix, messageType),
-		out,
-		messageType.Color(),
-		text.Bold,
-	)
-	fmt.Fprintln(out, message)
 }
 
 // PrintColorable prints a colorable string, according to the colorOptions provided.
+// Colours appear only on a terminal, as in Style.
 func PrintColorable(str string, out io.Writer, colorOptions ...text.Color) {
-	var colors text.Colors
-	colors = append(colors, colorOptions...)
-	fmt.Fprint(out, colors.Sprint(str))
+	fmt.Fprint(out, Style(out, str, colorOptions...))
 }

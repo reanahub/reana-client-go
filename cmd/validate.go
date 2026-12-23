@@ -16,11 +16,13 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/specbundle"
 	"github.com/reanahub/reana-client-go/pkg/validator"
@@ -158,8 +160,10 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 		)
 	}
 
+	// Show the full path, as the Python client does.
+	filePath := resolvedPath(o.file)
 	displayer.DisplayMessage(
-		fmt.Sprintf("Verifying REANA specification file... %s", o.file),
+		fmt.Sprintf("Verifying REANA specification file... %s", filePath),
 		displayer.Info,
 		false,
 		cmd,
@@ -203,11 +207,11 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 	}
 
 	for _, warning := range report.Warnings {
-		displayer.DisplayMessage(warning.Message, displayer.Warning, true, cmd)
+		displayer.DisplayMessage(warning.Message, displayer.Warning, false, cmd)
 	}
 	if o.pull {
 		for _, message := range checkImagesLocally(report.Environments) {
-			displayer.DisplayMessage(message, displayer.Warning, true, cmd)
+			displayer.DisplayMessage(message, displayer.Warning, false, cmd)
 		}
 	}
 	if report.Valid {
@@ -222,11 +226,32 @@ func (o *validateOptions) run(cmd *cobra.Command) error {
 		displayer.DisplayMessage(
 			validationError.Message,
 			displayer.Error,
-			true,
+			false,
 			cmd,
 		)
 	}
-	return fmt.Errorf("%s is not a valid REANA specification", o.file)
+	displayer.DisplayMessage(
+		fmt.Sprintf("%s is not a valid REANA specification.", filePath),
+		displayer.Error,
+		false,
+		cmd,
+	)
+	return config.ErrEmpty
+}
+
+// resolvedPath returns the absolute path of a file, with symbolic links in
+// its directory resolved, or the path as given if it cannot be resolved. The
+// file name stays as given, so that a rejected link remains visible.
+func resolvedPath(file string) string {
+	absolute, err := filepath.Abs(file)
+	if err != nil {
+		return file
+	}
+	directory, name := filepath.Split(absolute)
+	if resolved, err := filepath.EvalSymlinks(directory); err == nil {
+		return filepath.Join(resolved, name)
+	}
+	return absolute
 }
 
 // localContainerCLI returns an available container CLI (docker/podman) or "".

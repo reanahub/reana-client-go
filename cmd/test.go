@@ -12,13 +12,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"time"
+	"net/http"
+	"strings"
 
 	"github.com/reanahub/reana-client-go/client"
+	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/tester"
 
+	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 )
 
@@ -84,8 +87,47 @@ func newTestCmd() *cobra.Command {
 	return cmd
 }
 
+// describeTestFileError says why a test file could not be run, or returns
+// false for errors that do not concern the test file.
+func describeTestFileError(testFile string, err error) (string, bool) {
+	var featureFileError *tester.FeatureFileError
+	var stepDefinitionNotFound *tester.StepDefinitionNotFound
+	var pathError *fs.PathError
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Sprintf("Test file %s not found.", testFile), true
+	case errors.As(err, &pathError):
+		return fmt.Sprintf("Test file %s cannot be read.", testFile), true
+	case errors.As(err, &featureFileError),
+		errors.As(err, &stepDefinitionNotFound):
+		return fmt.Sprintf(
+			"Error parsing feature file %s: %v",
+			testFile,
+			err,
+		), true
+	}
+	return "", false
+}
+
+// isWorkflowNotFound reports whether the server does not know the workflow,
+// also when a proxy answers instead. Other errors keep the server's
+// explanation, such as a missing role.
+func isWorkflowNotFound(err error) bool {
+	var notFound *operations.GetWorkflowStatusNotFound
+	var serverError *client.ServerError
+	return errors.As(err, &notFound) ||
+		errors.As(err, &serverError) &&
+			serverError.Status == http.StatusNotFound
+}
+
+// displayTestError displays a complete sentence as an error and returns the
+// error that exits without displaying anything more.
+func displayTestError(cmd *cobra.Command, message string) error {
+	displayer.DisplayMessage(message, displayer.Error, false, cmd)
+	return config.ErrEmpty
+}
+
 func (o *testOptions) run(cmd *cobra.Command) error {
-	startedAt := time.Now()
 	api, err := client.ApiClient(o.token)
 	if err != nil {
 		return err
@@ -93,14 +135,21 @@ func (o *testOptions) run(cmd *cobra.Command) error {
 	dataFetcher := tester.NewAPIFetcher(api)
 	status, err := dataFetcher.Status(o.workflow)
 	if err != nil {
-		return fmt.Errorf("could not find workflow %q: %v", o.workflow, err)
+		if !isWorkflowNotFound(err) {
+			return err
+		}
+		log.Debug(err)
+		return displayTestError(
+			cmd,
+			fmt.Sprintf("Could not find workflow ``%s``.", o.workflow),
+		)
 	}
 	if status.Status != "finished" {
-		return fmt.Errorf(
-			"%q is %s; it must be finished to run tests",
+		return displayTestError(cmd, fmt.Sprintf(
+			"``%s`` is %s. It must be finished to run tests.",
 			o.workflow,
 			status.Status,
-		)
+		))
 	}
 
 	testFiles := o.testFiles
@@ -109,21 +158,39 @@ func (o *testOptions) run(cmd *cobra.Command) error {
 		if err != nil {
 			return err
 		}
+		// An empty list of test files is valid and gives "0 passed".
 		testFiles = specification.TestFiles
-		if len(testFiles) == 0 {
-			return fmt.Errorf(
-				"no test files specified in reana.yaml and no -n option provided",
+		if testFiles == nil {
+			return displayTestError(
+				cmd,
+				"No test files specified in reana.yaml and no -n option provided.",
 			)
 		}
 	}
 
+	type failedScenario struct{ testFile, scenario string }
 	passed := 0
-	failed := 0
+	skipped := 0
+	var failed []failedScenario
+	// Name each failed scenario in an error, also before an early exit.
+	reportFailedScenarios := func() {
+		for _, f := range failed {
+			displayer.DisplayMessage(
+				fmt.Sprintf(
+					"Scenario \"%s\" in %s failed.",
+					f.scenario,
+					f.testFile,
+				),
+				displayer.Error,
+				false,
+				cmd,
+			)
+		}
+	}
 	out := cmd.OutOrStdout()
 	for _, testFile := range testFiles {
-		fmt.Fprintln(cmd.ErrOrStderr())
 		displayer.DisplayMessage(
-			fmt.Sprintf("Testing file %q...", testFile),
+			fmt.Sprintf("Testing file %s", testFile),
 			displayer.Info,
 			false,
 			cmd,
@@ -134,48 +201,54 @@ func (o *testOptions) run(cmd *cobra.Command) error {
 			dataFetcher,
 		)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("test file %s not found", testFile)
+			reportFailedScenarios()
+			message, ok := describeTestFileError(testFile, err)
+			if !ok {
+				return err
 			}
-			var featureFileError *tester.FeatureFileError
-			if errors.As(err, &featureFileError) {
-				return fmt.Errorf(
-					"error parsing feature file %s: %w",
-					testFile,
-					err,
-				)
-			}
-			return err
+			return displayTestError(cmd, message)
 		}
+		// Failed scenarios are results too, so keep them on stdout.
 		for _, result := range results {
-			messageType := displayer.Success
-			if result.Status == tester.Failed {
-				messageType = displayer.Error
-				failed++
-			} else {
-				// Keep Python-client output compatibility: scenarios skipped by
-				// a Gherkin precondition are reported in the passing total.
+			switch result.Status {
+			case tester.Failed:
+				fmt.Fprintf(out, "Scenario \"%s\" failed.\n", result.Scenario)
+				fmt.Fprintf(out, "  Step: %s\n", result.FailedTestcase)
+				fmt.Fprintf(out, "  Reason: %s\n", result.ErrorLog)
+				failed = append(
+					failed,
+					failedScenario{testFile, result.Scenario},
+				)
+			case tester.Skipped:
+				fmt.Fprintf(out, "Scenario \"%s\" skipped.\n", result.Scenario)
+				skipped++
+			default:
+				fmt.Fprintf(out, "Scenario \"%s\" passed.\n", result.Scenario)
 				passed++
 			}
-			// Failed scenarios are results too, so keep them on stdout.
-			displayer.WriteMessage(
-				fmt.Sprintf("Scenario %q", result.Scenario),
-				messageType,
-				true,
-				out,
-			)
 		}
 	}
 
-	duration := time.Since(startedAt).Seconds()
-	fmt.Fprintf(
-		out,
-		"\n%d passed, %d failed in %.0fs\n",
-		passed,
-		failed,
-		duration,
-	)
-	if failed > 0 {
+	displayer.DisplayMessage("Test results", displayer.Info, false, cmd)
+	// Like pytest, show only the outcomes that occurred.
+	var outcomes []string
+	for _, outcome := range []struct {
+		count int
+		name  string
+	}{{passed, "passed"}, {len(failed), "failed"}, {skipped, "skipped"}} {
+		if outcome.count > 0 {
+			outcomes = append(
+				outcomes,
+				fmt.Sprintf("%d %s", outcome.count, outcome.name),
+			)
+		}
+	}
+	if len(outcomes) == 0 {
+		outcomes = []string{"0 passed"}
+	}
+	fmt.Fprintln(out, strings.Join(outcomes, ", "))
+	reportFailedScenarios()
+	if len(failed) > 0 {
 		return config.ErrEmpty
 	}
 	return nil

@@ -212,7 +212,7 @@ func TestWorkflowSharingMultiUserResults(t *testing.T) {
 							if !strings.Contains(output, expected) {
 								t.Errorf("expected %q in output %q", expected, output)
 							}
-						} else if strings.Contains(output, "SUCCESS") {
+						} else if strings.Contains(output, strings.TrimSuffix(test.successFormat, "%s")) {
 							t.Errorf("unexpected success output %q", output)
 						}
 						for user := range failedUsers {

@@ -188,7 +188,7 @@ func displayStartValidationWarnings(
 		displayer.DisplayMessage(
 			warning.Message,
 			displayer.Warning,
-			true,
+			false,
 			streams,
 		)
 	}

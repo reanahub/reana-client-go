@@ -269,14 +269,63 @@ func TestValidateReportsInvalidSpecification(t *testing.T) {
 	viper.Set("server-url", server.URL)
 	t.Cleanup(viper.Reset)
 
+	// A relative path is shown resolved, as in the Python client.
+	t.Chdir(filepath.Dir(reanaFile))
+	resolvedFile, err := filepath.EvalSymlinks(reanaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	out, err := ExecuteCommand(
-		NewRootCmd(), "validate", "-t", "1234", "-f", reanaFile,
+		NewRootCmd(), "validate", "-t", "1234", "-f", "reana.yaml",
 	)
 	if err == nil {
 		t.Fatal("expected a non-nil error for an invalid specification")
 	}
 	if !strings.Contains(out, "bad image") {
 		t.Errorf("expected the validation error to be displayed, got %q", out)
+	}
+	for _, want := range []string{
+		"Verifying REANA specification file... " + resolvedFile,
+		"Error: " + resolvedFile + " is not a valid REANA specification.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected %q, got %q", want, out)
+		}
+	}
+}
+
+func TestValidateNamesRejectedSymbolicLink(t *testing.T) {
+	reanaFile := writeSerialSpec(t)
+	directory := filepath.Dir(reanaFile)
+	if err := os.Symlink("reana.yaml", filepath.Join(directory, "link.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	resolvedDirectory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(
+		withPingFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Error("expected no validation request for a rejected file")
+		}),
+	)
+	defer server.Close()
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(viper.Reset)
+	t.Chdir(directory)
+
+	out, err := ExecuteCommand(
+		NewRootCmd(), "validate", "-t", "1234", "-f", "link.yaml",
+	)
+	if err == nil || !strings.Contains(err.Error(), "must be a regular file") {
+		t.Fatalf("expected the symbolic link to be rejected, got %v", err)
+	}
+	want := "Verifying REANA specification file... " +
+		filepath.Join(resolvedDirectory, "link.yaml")
+	if !strings.Contains(out, want) {
+		t.Errorf("expected %q, got %q", want, out)
 	}
 }
 

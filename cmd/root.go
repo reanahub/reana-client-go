@@ -17,10 +17,12 @@ import (
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/commandgroups"
+	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/validator"
 
 	"github.com/spf13/pflag"
 
+	"github.com/jedib0t/go-pretty/v6/text"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -340,6 +342,7 @@ func setupLogger(logLevelFlag string) error {
 	log.SetFormatter(&cliLogFormatter{TextFormatter: log.TextFormatter{
 		FullTimestamp:   true,
 		TimestampFormat: "2006-01-02 15:04:05.1234",
+		DisableColors:   displayer.ColourDisabled(),
 	}})
 	return nil
 }
@@ -367,12 +370,30 @@ func bindViperToCmdFlag(f *pflag.Flag) error {
 	return nil
 }
 
-// Warnings share the Python client's presentation; debug keeps its detail.
+// Log messages are labelled like the warnings and errors of the client, such
+// as "Warning: ..."; with --loglevel DEBUG they keep their detail.
 type cliLogFormatter struct{ log.TextFormatter }
 
 func (formatter *cliLogFormatter) Format(entry *log.Entry) ([]byte, error) {
-	if entry.Level == log.WarnLevel {
-		return []byte(fmt.Sprintf("[WARNING] %s\n", entry.Message)), nil
+	if entry.Logger.IsLevelEnabled(log.DebugLevel) {
+		return formatter.TextFormatter.Format(entry)
 	}
-	return formatter.TextFormatter.Format(entry)
+	label := "Info:"
+	switch {
+	case entry.Level == log.WarnLevel:
+		label = displayer.Style(
+			entry.Logger.Out,
+			"Warning:",
+			text.Bold,
+			text.FgYellow,
+		)
+	case entry.Level <= log.ErrorLevel:
+		label = displayer.Style(
+			entry.Logger.Out,
+			"Error:",
+			text.Bold,
+			text.FgRed,
+		)
+	}
+	return []byte(fmt.Sprintf("%s %s\n", label, entry.Message)), nil
 }

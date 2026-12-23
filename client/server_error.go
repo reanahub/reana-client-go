@@ -21,10 +21,12 @@ import (
 // about it. Newer servers may answer with statuses that the client's OpenAPI
 // specification does not declare, or with replies that are not JSON, for
 // example from a proxy; the message is shown to the user in every case. The
-// error returned by the generated client stays available through Unwrap.
+// error returned by the generated client stays available through Unwrap, and
+// the HTTP status also when the reply cannot be decoded.
 type ServerError struct {
 	Err     error
 	Message string
+	Status  int
 }
 
 func (e *ServerError) Error() string {
@@ -73,7 +75,8 @@ func serverErrorReader(
 				return result, nil
 			}
 			return result, &ServerError{
-				Err: err,
+				Err:    err,
+				Status: response.Code(),
 				Message: serverreply.Message(
 					response.Code(), response.Message(), body,
 				),

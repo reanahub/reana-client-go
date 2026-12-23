@@ -45,7 +45,7 @@ func TestShareAdd(t *testing.T) {
 				`"bob@cern.ch"`,
 				`"errors": []`,
 			},
-			unwanted: []string{"SUCCESS"},
+			unwanted: []string{"is now read-only shared with"},
 		},
 		"with message and valid-until": {
 			serverResponses: map[string]ServerResponse{
@@ -115,7 +115,7 @@ func TestShareAdd(t *testing.T) {
 				`"errors": [`,
 				"REANA_WORKON is set to invalid, but that workflow does not exist.",
 			},
-			unwanted:  []string{"ERROR:"},
+			unwanted:  []string{"Error:"},
 			wantError: true,
 		},
 	}

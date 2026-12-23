@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -144,99 +145,114 @@ func TestDisplayJsonOutput(t *testing.T) {
 }
 
 func TestDisplayMessage(t *testing.T) {
+	enableColours(t)
+	arrow := text.Colors{text.Bold, text.FgBlue}.Sprint("==>")
 	tests := map[string]struct {
 		msg      string
 		msgType  MessageType
 		indented bool
 		expected string
+		plain    string
 	}{
 		"success": {
 			msg:      "test success",
 			msgType:  Success,
-			indented: false,
-			expected: text.Colors{
-				text.FgGreen,
-				text.Bold,
-			}.Sprint(
-				"==> SUCCESS: ",
-			) + "test success\n",
+			expected: "test success\n",
+			plain:    "test success\n",
 		},
 		"success indented": {
 			msg:      "test success indented",
 			msgType:  Success,
 			indented: true,
-			expected: text.Colors{
-				text.FgGreen,
-				text.Bold,
-			}.Sprint(
-				"  -> SUCCESS: ",
-			) + "test success indented\n",
+			expected: "  test success indented\n",
+			plain:    "  test success indented\n",
 		},
 		"error": {
-			msg:      "test error",
-			msgType:  Error,
-			indented: false,
+			msg:     "test error",
+			msgType: Error,
 			expected: text.Colors{
-				text.FgRed,
 				text.Bold,
+				text.FgRed,
 			}.Sprint(
-				"==> ERROR: ",
-			) + "test error\n",
+				"Error:",
+			) + " test error\n",
+			plain: "Error: test error\n",
 		},
-		"warning indented": {
-			msg:      "test warning indented",
+		"warning is never indented": {
+			msg:      "test warning",
 			msgType:  Warning,
 			indented: true,
 			expected: text.Colors{
-				text.FgYellow,
 				text.Bold,
+				text.FgYellow,
 			}.Sprint(
-				"  -> WARNING: ",
-			) + "test warning indented\n",
+				"Warning:",
+			) + " test warning\n",
+			plain: "Warning: test warning\n",
 		},
 		"info": {
 			msg:      "test info",
 			msgType:  Info,
-			indented: false,
-			expected: text.Bold.Sprint(
-				"==> test info\n",
-			), // should be bold without any color
+			expected: arrow + " " + text.Bold.Sprint("test info") + "\n",
+			plain:    "==> test info\n",
 		},
-		"info indented": {
-			msg:      "test info indented",
+		"info with a body": {
+			msg:      "test info\nbody",
 			msgType:  Info,
-			indented: true,
-			expected: text.Colors{
-				text.FgCyan,
-				text.Bold,
-			}.Sprint(
-				"  -> INFO: ",
-			) + "test info indented\n",
+			expected: arrow + " " + text.Bold.Sprint("test info") + "\nbody\n",
+			plain:    "==> test info\nbody\n",
 		},
 	}
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			streams := &testStreams{}
-			DisplayMessage(test.msg, test.msgType, test.indented, streams)
-			result, other := streams.err.String(), streams.out.String()
-			if test.msgType == Success {
-				result, other = other, result
-			}
-			if result != test.expected {
-				t.Fatalf("Expected: \"%s\", got: \"%s\"", test.expected, result)
-			}
-			if other != "" {
-				t.Fatalf("Expected nothing on the other stream, got: %q", other)
-			}
-
-			buf := new(bytes.Buffer)
-			WriteMessage(test.msg, test.msgType, test.indented, buf)
-			if buf.String() != test.expected {
-				t.Fatalf("Expected: %q, got: %q", test.expected, buf.String())
+			for _, terminal := range []bool{true, false} {
+				setTerminal(t, terminal)
+				streams := &testStreams{}
+				DisplayMessage(test.msg, test.msgType, test.indented, streams)
+				result, other := streams.err.String(), streams.out.String()
+				if test.msgType == Success {
+					result, other = other, result
+				}
+				expected := test.plain
+				if terminal {
+					expected = test.expected
+				}
+				if result != expected {
+					t.Errorf(
+						"terminal %t: expected %q, got %q",
+						terminal,
+						expected,
+						result,
+					)
+				}
+				if other != "" {
+					t.Errorf(
+						"terminal %t: unexpected output on the other stream: %q",
+						terminal,
+						other,
+					)
+				}
 			}
 		})
 	}
+}
+
+// enableColours turns colours on, whatever the environment of the tests.
+func enableColours(t *testing.T) {
+	t.Helper()
+	t.Setenv("NO_COLOR", "")
+	text.EnableColors()
+}
+
+// setTerminal makes the displayer treat every writer as a terminal or not,
+// with colours on.
+func setTerminal(t *testing.T, terminal bool) {
+	t.Helper()
+	enableColours(t)
+	saved := IsTerminal
+	IsTerminal = func(io.Writer) bool { return terminal }
+	t.Cleanup(func() { IsTerminal = saved })
 }
 
 func TestDisplayMessageStreams(t *testing.T) {
@@ -273,6 +289,7 @@ func (s *testStreams) OutOrStdout() io.Writer { return &s.out }
 func (s *testStreams) ErrOrStderr() io.Writer { return &s.err }
 
 func TestPrintColorable(t *testing.T) {
+	enableColours(t)
 	tests := map[string]struct {
 		str          string
 		colorOptions []text.Color
@@ -304,6 +321,7 @@ func TestPrintColorable(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
+			setTerminal(t, true)
 			buf := new(bytes.Buffer)
 			PrintColorable(test.str, buf, test.colorOptions...)
 			result := buf.String()
@@ -311,5 +329,47 @@ func TestPrintColorable(t *testing.T) {
 				t.Fatalf("Expected: '%s', got: '%s'", test.expected, result)
 			}
 		})
+	}
+}
+
+func TestNoColorDisablesColourOnTerminal(t *testing.T) {
+	for _, value := range []string{"1", "0"} {
+		setTerminal(t, true)
+		t.Setenv("NO_COLOR", value)
+		streams := &testStreams{}
+		DisplayMessage("test error", Error, false, streams)
+		if streams.err.String() != "Error: test error\n" {
+			t.Errorf("NO_COLOR=%s: got %q", value, streams.err.String())
+		}
+	}
+}
+
+func TestIsTerminalRejectsFilesAndDevices(t *testing.T) {
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = devNull.Close() }()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close(); _ = writer.Close() }()
+	for name, out := range map[string]io.Writer{
+		"device": devNull,
+		"pipe":   writer,
+		"buffer": &bytes.Buffer{},
+	} {
+		if IsTerminal(out) {
+			t.Errorf("%s reported as a terminal", name)
+		}
+	}
+}
+
+func TestPrintColorableOutsideTerminal(t *testing.T) {
+	buf := new(bytes.Buffer)
+	PrintColorable("test", buf, text.Bold, text.FgRed)
+	if buf.String() != "test" {
+		t.Fatalf("expected no colour outside a terminal, got %q", buf.String())
 	}
 }

@@ -513,7 +513,7 @@ func TestLogoutCommandWarnsOnStandardError(t *testing.T) {
 	if out != "Logged out from "+server.URL+"\n" {
 		t.Errorf("expected only the result on stdout, got %q", out)
 	}
-	if !strings.Contains(errOut, "WARNING") {
+	if !strings.HasPrefix(errOut, "Warning: ") {
 		t.Errorf("expected a warning on stderr, got %q", errOut)
 	}
 }

@@ -144,7 +144,12 @@ func newServerRemoveCmd() *cobra.Command {
 				return err
 			}
 			if server.Unrevoked {
-				cmd.PrintErrln("[WARNING] Remote credentials were not revoked.")
+				displayer.DisplayMessage(
+					"Remote credentials were not revoked.",
+					displayer.Warning,
+					false,
+					cmd,
+				)
 			}
 			cmd.Printf("Removed saved REANA server: %s\n", server.URL)
 			return nil

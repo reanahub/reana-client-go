@@ -432,7 +432,12 @@ func displayListPayload(
 		humanReadable,
 	)
 	if err != nil {
-		cmd.PrintErrf("Warning: sort operation was aborted, %s\n", err)
+		displayer.DisplayMessage(
+			fmt.Sprintf("sort operation was aborted, %s", err),
+			displayer.Warning,
+			false,
+			cmd,
+		)
 	}
 	df, err = formatter.FormatDataFrame(df, formatFilters)
 	if err != nil {

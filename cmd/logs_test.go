@@ -131,7 +131,7 @@ func TestLogs(t *testing.T) {
 			},
 			args: []string{"-w", workflowName, "--filter", "step=3"},
 			expectedStderr: []string{
-				"ERROR:", "The logs of step(s) 3 were not found, check for spelling mistakes in the step names",
+				"Error:", "The logs of step(s) 3 were not found, check for spelling mistakes in the step names",
 			},
 		},
 		"missing fields": {

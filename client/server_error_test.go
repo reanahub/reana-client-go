@@ -69,6 +69,11 @@ func TestServerErrorReaderKeepsLargeReplies(t *testing.T) {
 	if err == nil || err.Error() != "Upgrade." {
 		t.Errorf("expected the server's message, got %v", err)
 	}
+	var serverError *ServerError
+	if !errors.As(err, &serverError) ||
+		serverError.Status != http.StatusBadRequest {
+		t.Errorf("expected the reply's status, got %v", err)
+	}
 	if decoded.Details != details {
 		t.Error("expected the generated reader to get the whole reply")
 	}

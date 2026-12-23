@@ -184,7 +184,7 @@ func (o *restartOptions) run(cmd *cobra.Command) error {
 		for _, warning := range restartResp.Payload.ValidationWarnings {
 			if warning != nil {
 				displayer.DisplayMessage(
-					warning.Message, displayer.Warning, true, cmd,
+					warning.Message, displayer.Warning, false, cmd,
 				)
 			}
 		}

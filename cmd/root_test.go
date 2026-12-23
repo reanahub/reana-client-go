@@ -463,6 +463,46 @@ func TestSetupLogger(t *testing.T) {
 	}
 }
 
+func TestLogMessagesAreLabelled(t *testing.T) {
+	oldLevel := log.GetLevel()
+	oldOutput := log.StandardLogger().Out
+	oldFormatter := log.StandardLogger().Formatter
+	t.Cleanup(func() {
+		log.SetLevel(oldLevel)
+		log.SetOutput(oldOutput)
+		log.SetFormatter(oldFormatter)
+	})
+	if err := setupLogger("INFO"); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	log.SetOutput(&output)
+
+	log.Info("Connecting to server")
+	log.Warn("Token expires soon")
+	log.Error("Request failed")
+	want := "Info: Connecting to server\n" +
+		"Warning: Token expires soon\n" +
+		"Error: Request failed\n"
+	if output.String() != want {
+		t.Errorf("got %q, want %q", output.String(), want)
+	}
+
+	// With DEBUG, log messages keep their detail.
+	if err := setupLogger("DEBUG"); err != nil {
+		t.Fatal(err)
+	}
+	log.SetOutput(&output)
+	output.Reset()
+	log.Warn("Token expires soon")
+	if !strings.Contains(
+		output.String(),
+		`level=warning msg="Token expires soon"`,
+	) {
+		t.Errorf("expected a detailed log line, got %q", output.String())
+	}
+}
+
 func TestLogCmdFlagsRedactsAccessToken(t *testing.T) {
 	oldLevel := log.GetLevel()
 	oldOutput := log.StandardLogger().Out

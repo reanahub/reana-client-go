@@ -45,7 +45,7 @@ func TestShareRemove(t *testing.T) {
 				`"bob@cern.ch"`,
 				`"errors": []`,
 			},
-			unwanted: []string{"SUCCESS"},
+			unwanted: []string{"is no longer shared with"},
 		},
 		"missing user": {
 			args: []string{"-w", workflowName},
@@ -88,7 +88,7 @@ func TestShareRemove(t *testing.T) {
 				`"errors": [`,
 				"REANA_WORKON is set to invalid, but that workflow does not exist.",
 			},
-			unwanted:  []string{"ERROR:"},
+			unwanted:  []string{"Error:"},
 			wantError: true,
 		},
 	}

@@ -101,7 +101,7 @@ func TestTestCommandUsesStoredOIDCToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("test command failed: %v", err)
 	}
-	if !strings.Contains(output, "1 passed, 0 failed") {
+	if !strings.HasSuffix(output, "==> Test results\n1 passed\n") {
 		t.Errorf("unexpected output: %q", output)
 	}
 }
@@ -133,9 +133,9 @@ func TestTestCommandUsesRepeatedFeatureFileOptions(t *testing.T) {
 		t.Fatalf("test command failed: %v", err)
 	}
 	for _, expected := range []string{
-		fmt.Sprintf("Testing file %q", first),
-		fmt.Sprintf("Testing file %q", second),
-		"2 passed, 0 failed",
+		"==> Testing file " + first + "\n",
+		"==> Testing file " + second + "\n",
+		"==> Test results\n2 passed\n",
 	} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("expected %q in output, got %q", expected, output)
@@ -180,7 +180,7 @@ func TestTestCommandLoadsFeatureFilesFromSpecification(t *testing.T) {
 	if specificationCalls != 1 {
 		t.Errorf("got %d specification calls, want 1", specificationCalls)
 	}
-	if !strings.Contains(output, fmt.Sprintf("Testing file %q", feature)) {
+	if !strings.Contains(output, "==> Testing file "+feature+"\n") {
 		t.Errorf("feature from specification missing in output: %q", output)
 	}
 }
@@ -191,15 +191,100 @@ func TestTestCommandRequiresFinishedWorkflow(t *testing.T) {
 		serveTestStatus(w, "running")
 	})
 
-	_, err := ExecuteCommand(
+	_, errOutput, err := executeCommandStreams(
 		NewRootCmd(),
 		"test",
 		"-t", "1234",
 		"-w", "analysis.1",
 		"-n", "unused.feature",
 	)
-	if err == nil || !strings.Contains(err.Error(), "must be finished") {
-		t.Fatalf("expected unfinished-workflow error, got %v", err)
+	want := "Error: ``analysis.1`` is running. It must be finished to run tests.\n"
+	if !errors.Is(err, config.ErrEmpty) || errOutput != want {
+		t.Fatalf(
+			"expected unfinished-workflow error, got %v, %q",
+			err,
+			errOutput,
+		)
+	}
+}
+
+func TestTestCommandReportsUnknownWorkflow(t *testing.T) {
+	tests := map[string]struct {
+		status    int
+		message   string
+		plainText bool
+		errOutput string
+		err       string
+	}{
+		"not found": {
+			status:    http.StatusNotFound,
+			message:   "Workflow analysis.1 does not exist.",
+			errOutput: "Error: Could not find workflow ``analysis.1``.\n",
+			err:       config.ErrEmpty.Error(),
+		},
+		"missing role": {
+			status:  http.StatusForbidden,
+			message: "User does not have the required 'reana' role.",
+			err:     "User does not have the required 'reana' role.",
+		},
+		"bad request": {
+			status:  http.StatusBadRequest,
+			message: "Malformed request.",
+			err:     "Malformed request.",
+		},
+		"not found from a proxy": {
+			status:    http.StatusNotFound,
+			message:   "route unavailable",
+			plainText: true,
+			errOutput: "Error: Could not find workflow ``analysis.1``.\n",
+			err:       config.ErrEmpty.Error(),
+		},
+		"forbidden by a proxy": {
+			status:    http.StatusForbidden,
+			message:   "access denied",
+			plainText: true,
+			err:       "403 Forbidden: access denied",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			configureTestServer(
+				t,
+				func(w http.ResponseWriter, r *http.Request) {
+					requireTestToken(t, r)
+					if test.plainText {
+						w.Header().Set("Content-Type", "text/plain")
+						w.WriteHeader(test.status)
+						_, _ = fmt.Fprint(w, test.message)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(test.status)
+					_, _ = fmt.Fprintf(w, `{"message":%q}`, test.message)
+				},
+			)
+
+			_, errOutput, err := executeCommandStreams(
+				NewRootCmd(),
+				"test",
+				"-t",
+				"1234",
+				"-w",
+				"analysis.1",
+				"-n",
+				"unused.feature",
+			)
+			if err == nil || err.Error() != test.err ||
+				errOutput != test.errOutput {
+				t.Fatalf(
+					"expected error %q and output %q, got %v, %q",
+					test.err,
+					test.errOutput,
+					err,
+					errOutput,
+				)
+			}
+		})
 	}
 }
 
@@ -235,15 +320,104 @@ Scenario: workflow failed
 		t.Fatalf("expected silent failure exit, got %v", err)
 	}
 	// A failed scenario is a result, so it stays on standard output.
-	for _, expected := range []string{"ERROR", "Scenario", "0 passed, 1 failed"} {
-		if !strings.Contains(output, expected) {
-			t.Errorf("expected %q in stdout, got %q", expected, output)
-		}
+	wantOutput := `Scenario "workflow failed" failed.
+  Step: the engine logs should contain "missing text"
+  Reason: engine logs do not contain "missing text"
+1 failed
+`
+	if output != wantOutput {
+		t.Errorf("got stdout %q, want %q", output, wantOutput)
 	}
-	heading := fmt.Sprintf("Testing file %q", feature)
-	if !strings.Contains(errOutput, heading) ||
-		strings.Contains(output, heading) {
-		t.Errorf("expected %q only in stderr, got %q", heading, errOutput)
+	wantErrOutput := "==> Testing file " + feature + "\n" +
+		"==> Test results\n" +
+		`Error: Scenario "workflow failed" in ` + feature + " failed.\n"
+	if errOutput != wantErrOutput {
+		t.Errorf("got stderr %q, want %q", errOutput, wantErrOutput)
+	}
+}
+
+func TestTestCommandReportsSkippedScenarios(t *testing.T) {
+	feature := writeCommandFeature(t, "skipped.feature", passingFeature+`
+Scenario: workflow failed
+  When the workflow is failed
+  Then the workflow status should be failed
+`)
+	configureTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		requireTestToken(t, r)
+		serveTestStatus(w, "finished")
+	})
+
+	output, _, err := executeCommandStreams(
+		NewRootCmd(), "test", "-t", "1234", "-w", "analysis.1", "-n", feature,
+	)
+	if err != nil {
+		t.Fatalf("test command failed: %v", err)
+	}
+	want := "Scenario \"workflow passed\" passed.\n" +
+		"Scenario \"workflow failed\" skipped.\n" +
+		"1 passed, 1 skipped\n"
+	if output != want {
+		t.Errorf("got stdout %q, want %q", output, want)
+	}
+}
+
+func TestTestCommandReportsFailedScenariosBeforeTestFileError(t *testing.T) {
+	failing := writeCommandFeature(t, "failure.feature", `Feature: command
+Scenario: workflow failed
+  When the workflow is finished
+  Then the engine logs should contain "missing text"
+`)
+	undefined := writeCommandFeature(t, "undefined.feature", `Feature: command
+Scenario: workflow undefined
+  When the workflow is finished
+  Then the workflow should dance
+`)
+	unreadable := t.TempDir()
+	notUTF8 := writeCommandFeature(t, "latin1.feature", "Feature: caf\xe9\n")
+	configureTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		requireTestToken(t, r)
+		switch r.URL.Path {
+		case "/api/workflows/analysis.1/status":
+			serveTestStatus(w, "finished")
+		case "/api/workflows/analysis.1/logs":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(
+				`{"logs":"{\"workflow_logs\":\"present\",\"job_logs\":{},\"engine_specific\":null}"}`,
+			))
+		}
+	})
+
+	for name, test := range map[string]struct {
+		testFile string
+		message  string
+	}{
+		"missing":    {"missing.feature", "Test file missing.feature not found.\n"},
+		"unreadable": {unreadable, "Test file " + unreadable + " cannot be read.\n"},
+		"not UTF-8":  {notUTF8, "Test file " + notUTF8 + " cannot be read.\n"},
+		"undefined step": {
+			undefined,
+			"Error parsing feature file " + undefined +
+				": no step definition found for step: the workflow should dance\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, errOutput, err := executeCommandStreams(
+				NewRootCmd(), "test", "-t", "1234", "-w", "analysis.1",
+				"-n", failing, "-n", test.testFile,
+			)
+			if !errors.Is(err, config.ErrEmpty) {
+				t.Fatalf("expected silent failure exit, got %v", err)
+			}
+			want := `Error: Scenario "workflow failed" in ` + failing + " failed.\n" +
+				"Error: " + test.message
+			if !strings.HasSuffix(errOutput, want) {
+				t.Errorf(
+					"got stderr %q, want it to end with %q",
+					errOutput,
+					want,
+				)
+			}
+		})
 	}
 }
 
@@ -253,16 +427,23 @@ func TestTestCommandReportsMissingFeatureFile(t *testing.T) {
 		serveTestStatus(w, "finished")
 	})
 
-	_, err := ExecuteCommand(
+	_, errOutput, err := executeCommandStreams(
 		NewRootCmd(),
 		"test",
 		"-t", "1234",
 		"-w", "analysis.1",
 		"-n", "missing.feature",
 	)
-	if err == nil ||
-		!strings.Contains(err.Error(), "test file missing.feature not found") {
-		t.Fatalf("expected feature-file-not-found error, got %v", err)
+	if !errors.Is(err, config.ErrEmpty) ||
+		!strings.HasSuffix(
+			errOutput,
+			"Error: Test file missing.feature not found.\n",
+		) {
+		t.Fatalf(
+			"expected feature-file-not-found error, got %v, %q",
+			err,
+			errOutput,
+		)
 	}
 }
 
@@ -280,13 +461,69 @@ func TestTestCommandRequiresFeatureFiles(t *testing.T) {
 		}
 	})
 
-	_, err := ExecuteCommand(
+	_, errOutput, err := executeCommandStreams(
 		NewRootCmd(),
 		"test",
 		"-t", "1234",
 		"-w", "analysis.1",
 	)
-	if err == nil || !strings.Contains(err.Error(), "no test files specified") {
-		t.Fatalf("expected missing-test-files error, got %v", err)
+	want := "Error: No test files specified in reana.yaml and no -n option provided.\n"
+	if !errors.Is(err, config.ErrEmpty) || errOutput != want {
+		t.Fatalf(
+			"expected missing-test-files error, got %v, %q",
+			err,
+			errOutput,
+		)
+	}
+}
+
+func TestTestCommandAcceptsEmptyListOfTestFiles(t *testing.T) {
+	configureTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		requireTestToken(t, r)
+		switch r.URL.Path {
+		case "/api/workflows/analysis.1/status":
+			serveTestStatus(w, "finished")
+		case "/api/workflows/analysis.1/specification":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(
+				`{"parameters":{},"specification":{"tests":{"files":[]}}}`,
+			))
+		}
+	})
+
+	output, errOutput, err := executeCommandStreams(
+		NewRootCmd(), "test", "-t", "1234", "-w", "analysis.1",
+	)
+	if err != nil || output != "0 passed\n" ||
+		errOutput != "==> Test results\n" {
+		t.Fatalf(
+			"expected an empty report, got %v, %q, %q",
+			err,
+			output,
+			errOutput,
+		)
+	}
+}
+
+func TestTestCommandReportsFailedScenariosBeforeLoginFailure(t *testing.T) {
+	failing := writeCommandFeature(t, "failure.feature", `Feature: command
+Scenario: workflow failed
+  When the workflow is finished
+  Then the workflow status should be failed
+`)
+	second := writeCommandFeature(t, "second.feature", passingFeature)
+	// The initial check and the first file pass, then the login is lost.
+	server := newLostLoginServer(t, 3)
+	server.change = func() { server.failRefreshes = true }
+
+	_, errOutput, err := executeCommandStreams(
+		NewRootCmd(), "test", "-w", "analysis.1", "-n", failing, "-n", second,
+	)
+	if !auth.IsAuthenticationError(err) {
+		t.Fatalf("expected the login error to be returned, got %v", err)
+	}
+	want := `Error: Scenario "workflow failed" in ` + failing + " failed.\n"
+	if !strings.HasSuffix(errOutput, want) {
+		t.Errorf("got stderr %q, want it to end with %q", errOutput, want)
 	}
 }
