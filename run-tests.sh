@@ -9,64 +9,133 @@
 set -o errexit
 set -o nounset
 
+# Output helpers shared by all REANA shell scripts; keep them identical.
+# shellcheck disable=SC2329
+{
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+    if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+    print_arrow() {
+        if [ "$STDOUT_COLOUR" = true ]; then
+            printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+        else
+            printf '==> %s\n' "$2"
+        fi
+    }
+
+    print_label() {
+        if [ "$STDERR_COLOUR" = true ]; then
+            printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+        else
+            printf '%s: %s\n' "$2" "$3" >&2
+        fi
+    }
+
+    print_heading() { print_arrow 34 "$*"; }
+    print_command() { print_arrow 32 "$*"; }
+    print_success() { printf '%s\n' "$*"; }
+    print_warning() { print_label 33 Warning "$*"; }
+    print_error() { print_label 31 Error "$*"; }
+
+    format_command() {
+        local arg display="" quote="'" escaped="'\\''"
+        for arg in "$@"; do
+            case $arg in
+            "{}") ;;
+            "" | *[!A-Za-z0-9_./=:,+@%-]*)
+                arg="'${arg//$quote/$escaped}'"
+                ;;
+            esac
+            display="$display $arg"
+        done
+        printf '%s' "${display# }"
+    }
+
+    # Not for shell functions (set -e does not apply inside them) or captured
+    # output (announce such commands with print_command instead).
+    run_cmd() {
+        local display status=0
+        display=$(format_command "$@")
+        print_command "$display"
+        "$@" || status=$?
+        if [ "$status" -ne 0 ]; then
+            print_error "Command \`$display\` exited with status $status."
+        fi
+        return "$status"
+    }
+}
+
 shell_completions() {
+    print_heading "Checking shell completions"
     # Check that shell completion files are up-to-date
-    go build -o reana-client-go .
+    run_cmd go build -o reana-client-go .
     temp_dir=$(mktemp -d)
     trap 'rm -rf "$temp_dir"' EXIT
 
+    print_command "./reana-client-go completion bash >$temp_dir/reana-client-go"
     ./reana-client-go completion bash >"$temp_dir/reana-client-go"
+    print_command "./reana-client-go completion zsh >$temp_dir/_reana-client-go"
     ./reana-client-go completion zsh >"$temp_dir/_reana-client-go"
 
     # Compare bash completion (our header is lines 1-19, Cobra output starts at line 20)
     if ! diff -q <(tail -n +20 etc/bash_completion.d/reana-client-go) "$temp_dir/reana-client-go" >/dev/null 2>&1; then
-        echo "✖   Bash completion file is out of date."
-        echo "    Please regenerate with: ./reana-client-go completion bash > etc/bash_completion.d/reana-client-go"
-        echo "    Then restore the file header."
+        print_error "Bash completion file is out of date."
+        echo "Regenerate it with \`./reana-client-go completion bash >etc/bash_completion.d/reana-client-go\` and restore the file header." >&2
         exit 1
     fi
 
     # Compare zsh completion (line 1 is Cobra's #compdef, lines 2-22 are our header, line 23+ is Cobra's line 3+)
     if ! diff -q <(sed -n '1p;23,$p' etc/zsh_completion.d/_reana-client-go) <(sed -n '1p;3,$p' "$temp_dir/_reana-client-go") >/dev/null 2>&1; then
-        echo "✖   Zsh completion file is out of date."
-        echo "    Please regenerate with: ./reana-client-go completion zsh > etc/zsh_completion.d/_reana-client-go"
-        echo "    Then restore the file header."
+        print_error "Zsh completion file is out of date."
+        echo "Regenerate it with \`./reana-client-go completion zsh >etc/zsh_completion.d/_reana-client-go\` and restore the file header." >&2
         exit 1
     fi
 
-    echo "✔   Shell completion files are up-to-date."
+    rm -rf "$temp_dir"
+    trap - EXIT
 }
 
 format_prettier() {
-    prettier -c .
+    print_heading "Checking formatting of Markdown and other files"
+    run_cmd prettier -c .
 }
 
 format_shfmt() {
-    shfmt -d .
+    print_heading "Checking shell script formatting"
+    run_cmd shfmt -d .
 }
 
 format_go() {
-    make tidy
+    print_heading "Checking Go formatting"
+    run_cmd make tidy
     if [[ -n $(git status --porcelain) ]]; then
-        echo "Code is not properly formatted. Please run 'make tidy' locally."
-        git diff
+        print_error "Code is not properly formatted. Run \`make tidy\` locally."
+        git diff >&2
         exit 1
     fi
 }
 
 go_tests() {
-    make test
+    print_heading "Running Go tests"
+    run_cmd make test
 }
 
 lint_commitlint() {
+    print_heading "Linting commit messages"
     from=${2:-master}
     to=${3:-HEAD}
     pr=${4:-[0-9]+}
-    if command -v commitlint >/dev/null 2>&1; then
-        commitlint --from="$from" --to="$to"
+    if [ -n "${4:-}" ]; then
+        pr_missing="Headline does not end with '(#$4)'"
     else
-        npx commitlint --from="$from" --to="$to"
+        pr_missing="Headline does not end with a PR number"
     fi
+    if command -v commitlint >/dev/null 2>&1; then
+        run_cmd commitlint --from="$from" --to="$to"
+    else
+        run_cmd npx commitlint --from="$from" --to="$to"
+    fi
+    print_heading "Checking PR numbers and merge commits in $from..$to"
     found=0
     while IFS= read -r line; do
         commit_hash=$(echo "$line" | cut -d ' ' -f 1)
@@ -78,7 +147,7 @@ lint_commitlint() {
         fi
         # (ii) check presence of PR number
         if ! echo "$commit_title" | grep -qE "\(#$pr\)$"; then
-            echo "✖   Headline does not end by '(#$pr)' PR number: $commit_title"
+            print_error "$pr_missing: $commit_title"
             found=1
         fi
         # (iii) check absence of merge commits in feature branches
@@ -86,7 +155,7 @@ lint_commitlint() {
             if echo "$commit_title" | grep -qE "^chore\(.*\): merge "; then
                 break # skip checking maint-to-master merge commits
             else
-                echo "✖   Merge commits are not allowed in feature branches: $commit_title"
+                print_error "Merge commits are not allowed in feature branches: $commit_title"
                 found=1
             fi
         fi
@@ -97,19 +166,23 @@ lint_commitlint() {
 }
 
 lint_markdownlint() {
-    markdownlint-cli2 "**/*.md"
+    print_heading "Linting Markdown files"
+    run_cmd markdownlint-cli2 "**/*.md"
 }
 
 lint_goaudit() {
-    make audit
+    print_heading "Linting Go code"
+    run_cmd make audit
 }
 
 lint_shellcheck() {
-    find . -name "*.sh" -exec shellcheck {} \+
+    print_heading "Linting shell scripts"
+    run_cmd find . -name "*.sh" -exec shellcheck {} \+
 }
 
 lint_yamllint() {
-    yamllint .
+    print_heading "Linting YAML files"
+    run_cmd yamllint .
 }
 
 all() {
@@ -123,10 +196,12 @@ all() {
     lint_markdownlint
     lint_shellcheck
     lint_yamllint
+    print_success "All checks passed."
 }
 
 help() {
     echo "Usage: $0 [options]"
+    echo "Run the given checks in order; use --all alone and --lint-commitlint last."
     echo "Options:"
     echo "  --all                      Perform all checks [default]"
     echo "  --shell-completions        Check shell completions are up-to-date"
@@ -142,24 +217,41 @@ help() {
     echo "  --lint-yamllint            Check linting of YAML files"
 }
 
-if [ $# -eq 0 ]; then
+if [ $# -eq 0 ] || [ "$*" = --all ]; then
     all
     exit 0
 fi
 
-arg="$1"
-case $arg in
---all) all ;;
---help) help ;;
---shell-completions) shell_completions ;;
---format-go) format_go ;;
---format-prettier) format_prettier ;;
---format-shfmt) format_shfmt ;;
---go-tests) go_tests ;;
---lint-commitlint) lint_commitlint "$@" ;;
---lint-goaudit) lint_goaudit ;;
---lint-markdownlint) lint_markdownlint ;;
---lint-shellcheck) lint_shellcheck ;;
---lint-yamllint) lint_yamllint ;;
-*) echo "[ERROR] Invalid argument '$arg'. Exiting." && help && exit 1 ;;
-esac
+while [ $# -gt 0 ]; do
+    case $1 in
+    --help)
+        help
+        exit 0
+        ;;
+    --shell-completions) shell_completions ;;
+    --format-go) format_go ;;
+    --format-prettier) format_prettier ;;
+    --format-shfmt) format_shfmt ;;
+    --go-tests) go_tests ;;
+    --lint-commitlint)
+        # Takes the remaining arguments: FROM, TO and PR number.
+        if [ $# -gt 4 ] || [[ ${2-} == --* || ${3-} == --* || ${4-} == --* ]]; then
+            print_error "Use --lint-commitlint last, followed only by FROM, TO and PR."
+            exit 1
+        fi
+        lint_commitlint "$@"
+        break
+        ;;
+    --lint-goaudit) lint_goaudit ;;
+    --lint-markdownlint) lint_markdownlint ;;
+    --lint-shellcheck) lint_shellcheck ;;
+    --lint-yamllint) lint_yamllint ;;
+    *)
+        print_error "Invalid argument '$1'."
+        help >&2
+        exit 1
+        ;;
+    esac
+    shift
+done
+print_success "All checks passed."
