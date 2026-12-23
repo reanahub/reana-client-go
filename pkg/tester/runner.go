@@ -9,12 +9,16 @@ under the terms of the MIT License; see LICENSE file for more details.
 package tester
 
 import (
+	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
 
@@ -38,6 +42,51 @@ func (e *FeatureFileError) Error() string {
 
 func (e *FeatureFileError) Unwrap() error {
 	return e.Err
+}
+
+// lineScanner gives the parser the lines of a feature file, like the
+// scanner of gherkin.ParseGherkinDocument, but without its 64 KiB limit on
+// the length of a line.
+type lineScanner struct {
+	scanner *bufio.Scanner
+	line    int
+}
+
+func (s *lineScanner) Scan() (*gherkin.Line, bool, error) {
+	if !s.scanner.Scan() {
+		if err := s.scanner.Err(); err != nil {
+			return nil, false, err
+		}
+		s.line++
+		return &gherkin.Line{LineNumber: s.line, AtEof: true}, true, nil
+	}
+	s.line++
+	text := s.scanner.Text()
+	return &gherkin.Line{
+		LineText:        text,
+		LineNumber:      s.line,
+		TrimmedLineText: strings.TrimLeft(text, " \t"),
+	}, false, nil
+}
+
+// parseGherkinDocument parses a feature file like
+// gherkin.ParseGherkinDocument, but accepts lines of any length.
+func parseGherkinDocument(
+	content []byte,
+	newID func() string,
+) (*messages.GherkinDocument, error) {
+	scanner := bufio.NewScanner(bytes.NewReader(content))
+	// A line can be as long as the whole file.
+	scanner.Buffer(nil, len(content)+1)
+	builder := gherkin.NewAstBuilder(newID)
+	parser := gherkin.NewParser(builder)
+	parser.StopAtFirstError(false)
+	matcher := gherkin.NewLanguageMatcher(
+		gherkin.DialectsBuiltin(),
+		gherkin.DefaultDialect,
+	)
+	err := parser.Parse(&lineScanner{scanner: scanner}, matcher)
+	return builder.GetGherkinDocument(), err
 }
 
 // StepDefinitionNotFound identifies an unsupported Gherkin step.
@@ -140,17 +189,21 @@ func ParseAndRun(
 	workflow string,
 	dataFetcher DataFetcher,
 ) (string, []Result, error) {
-	featureFile, err := os.Open(featureFilePath)
+	// Read the whole file first: the parser does not handle read errors.
+	content, err := os.ReadFile(featureFilePath)
 	if err != nil {
 		return "", nil, err
 	}
-	defer func() { _ = featureFile.Close() }()
+	if !utf8.Valid(content) {
+		return "", nil, &fs.PathError{
+			Op:   "read",
+			Path: featureFilePath,
+			Err:  errors.New("invalid UTF-8"),
+		}
+	}
 
 	idGenerator := &messages.Incrementing{}
-	document, err := gherkin.ParseGherkinDocument(
-		featureFile,
-		idGenerator.NewId,
-	)
+	document, err := parseGherkinDocument(content, idGenerator.NewId)
 	if err != nil {
 		return "", nil, &FeatureFileError{Path: featureFilePath, Err: err}
 	}

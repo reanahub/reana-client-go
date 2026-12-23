@@ -11,6 +11,7 @@ package tester
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -211,6 +212,28 @@ Scenario: waits for completion
 	}
 }
 
+func TestParseAndRunAcceptsLongLines(t *testing.T) {
+	for _, length := range []int{65535, 65536, 1 << 20} {
+		feature := writeFeature(t, "# "+strings.Repeat("x", length)+`
+Feature: long lines
+Scenario: workflow finished
+  When the workflow is finished
+  Then the workflow status should be finished
+`)
+		_, results, err := ParseAndRun(feature, "analysis.1", newMockFetcher())
+		if err != nil {
+			t.Fatalf("line of %d bytes: unexpected error: %v", length, err)
+		}
+		if len(results) != 1 || results[0].Status != Passed {
+			t.Fatalf(
+				"line of %d bytes: unexpected results: %+v",
+				length,
+				results,
+			)
+		}
+	}
+}
+
 func TestParseAndRunRejectsUnknownStepBeforeExecution(t *testing.T) {
 	feature := writeFeature(t, `Feature: unsupported
 Scenario: unsupported
@@ -250,6 +273,19 @@ func TestParseAndRunErrors(t *testing.T) {
 		}
 		if featureError.Unwrap() == nil {
 			t.Error("feature error did not retain its cause")
+		}
+	})
+
+	t.Run("unreadable file", func(t *testing.T) {
+		for name, path := range map[string]string{
+			"directory": t.TempDir(),
+			"not UTF-8": writeFeature(t, "Feature: caf\xe9\n"),
+		} {
+			_, _, err := ParseAndRun(path, "analysis.1", newMockFetcher())
+			var pathError *fs.PathError
+			if !errors.As(err, &pathError) {
+				t.Errorf("%s: expected a read error, got %v", name, err)
+			}
 		}
 	})
 }
