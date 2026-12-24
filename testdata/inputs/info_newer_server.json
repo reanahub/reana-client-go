@@ -1,0 +1,29 @@
+{
+  "compute_backends": {
+    "title": "List of supported compute backends",
+    "value": ["kubernetes"]
+  },
+  "default_workspace": {
+    "title": "Default workspace",
+    "value": ""
+  },
+  "kubernetes_min_user_uid": {
+    "title": "Minimum UID of user workflow jobs on Kubernetes",
+    "value": 0
+  },
+  "maximum_workspace_retention_period": {
+    "title": "Maximum retention period in days for workspace files",
+    "value": null
+  },
+  "vetted_container_images_enabled": {
+    "title": "Vetted container images required for user workflows",
+    "value": false
+  },
+  "newer_server_feature": {
+    "title": "Feature of a newer server",
+    "value": {
+      "limit": 12345678901234567890,
+      "enabled": true
+    }
+  }
+}

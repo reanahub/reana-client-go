@@ -9,6 +9,7 @@ under the terms of the MIT License; see LICENSE file for more details.
 package datautils
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -209,5 +210,37 @@ func TestRemoveFromSlice(t *testing.T) {
 				t.Errorf("Expected %v, got %v", test.want, got)
 			}
 		})
+	}
+}
+
+func TestDecodeJSONObject(t *testing.T) {
+	object, err := DecodeJSONObject(
+		[]byte(
+			`{"size": 12345678901234567890, "ratio": 1.50, "enabled": false}` +
+				" \n",
+		),
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	encoded, err := json.Marshal(object)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := `{"enabled":false,"ratio":1.50,"size":12345678901234567890}`
+	if string(encoded) != want {
+		t.Errorf("expected %s, got %s", want, encoded)
+	}
+
+	for _, data := range []string{
+		"null",
+		"[]",
+		"not JSON",
+		`{"a": 1} trailing`,
+		`{"a": 1} {"b": 2}`,
+	} {
+		if _, err := DecodeJSONObject([]byte(data)); err == nil {
+			t.Errorf("expected an error for %q", data)
+		}
 	}
 }

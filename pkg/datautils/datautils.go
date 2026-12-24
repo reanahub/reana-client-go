@@ -1,6 +1,6 @@
 /*
 This file is part of REANA.
-Copyright (C) 2022 CERN.
+Copyright (C) 2022, 2026 CERN.
 
 REANA is free software; you can redistribute it and/or modify it
 under the terms of the MIT License; see LICENSE file for more details.
@@ -10,7 +10,10 @@ under the terms of the MIT License; see LICENSE file for more details.
 package datautils
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"time"
 )
@@ -68,4 +71,30 @@ func RemoveFromSlice[T comparable](slice []T, elem T) []T {
 		}
 	}
 	return slice
+}
+
+// DecodeJSONObject decodes a JSON object and keeps its numbers as written.
+func DecodeJSONObject(data []byte) (map[string]any, error) {
+	var object map[string]any
+	if err := DecodeJSON(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		return nil, errors.New("JSON value is not an object")
+	}
+	return object, nil
+}
+
+// DecodeJSON decodes a single JSON value into value, keeping its numbers as
+// written, and rejects any data that follows it.
+func DecodeJSON(data []byte, value any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(value); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected data after JSON value")
+	}
+	return nil
 }

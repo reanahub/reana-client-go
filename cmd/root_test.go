@@ -23,6 +23,7 @@ import (
 	httptransport "github.com/go-openapi/runtime/client"
 
 	"github.com/reanahub/reana-client-go/pkg/auth"
+	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/errorhandler"
 	"github.com/reanahub/reana-client-go/pkg/validator"
 
@@ -1097,4 +1098,57 @@ func writeFile(t *testing.T, name, content string) {
 	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// runCommandWithReplies runs a command against a test server that replies to
+// each path with a file of testdata/inputs, and returns its standard output.
+func runCommandWithReplies(
+	t *testing.T,
+	replies map[string]string,
+	args ...string,
+) string {
+	t.Helper()
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			file, ok := replies[r.URL.Path]
+			if !ok {
+				t.Errorf("Unexpected request to '%v'", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			body, err := os.ReadFile("../testdata/inputs/" + file)
+			if err != nil {
+				t.Errorf("Error while reading response file: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Add("Content-Type", "application/json")
+			_, _ = w.Write(body)
+		}),
+	)
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		server.Close()
+		viper.Reset()
+	})
+
+	stdout, stderr, err := executeCommandStreams(
+		NewRootCmd(),
+		append(args, "-t", "1234")...,
+	)
+	if err != nil {
+		t.Fatalf("Got unexpected error '%v', standard error:\n%s", err, stderr)
+	}
+	return stdout
+}
+
+// decodeJSONText decodes JSON text and keeps its numbers as written.
+func decodeJSONText(t *testing.T, text string) any {
+	t.Helper()
+	var value any
+	if err := datautils.DecodeJSON([]byte(text), &value); err != nil {
+		t.Fatalf("Could not decode JSON %q: %v", text, err)
+	}
+	return value
 }

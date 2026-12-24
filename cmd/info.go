@@ -9,12 +9,12 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/auth"
+	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	log "github.com/sirupsen/logrus"
@@ -71,7 +71,12 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	infoResp, err := api.Operations.Info(infoParams, nil)
+	var infoBody []byte
+	infoResp, err := api.Operations.Info(
+		infoParams,
+		nil,
+		client.KeepReplyBody(&infoBody),
+	)
 	if err != nil {
 		return err
 	}
@@ -96,7 +101,7 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 
 	p := infoResp.Payload
 	if o.jsonOutput {
-		infoMap, err := buildInfoOutputMap(p, quotaPeriodInfo)
+		infoMap, err := buildInfoOutputMap(infoBody, quotaPeriodInfo)
 		if err != nil {
 			return err
 		}
@@ -232,16 +237,13 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 	return nil
 }
 
+// buildInfoOutputMap returns the cluster information exactly as the server
+// sent it, together with the CPU quota period of the user.
 func buildInfoOutputMap(
-	payload *operations.InfoOKBody,
+	infoBody []byte,
 	quotaInfo quotaPeriodInfo,
 ) (map[string]any, error) {
-	var infoMap map[string]any
-	infoBinary, err := payload.MarshalBinary()
-	if err != nil {
-		return nil, err
-	}
-	err = json.Unmarshal(infoBinary, &infoMap)
+	infoMap, err := datautils.DecodeJSONObject(infoBody)
 	if err != nil {
 		return nil, err
 	}

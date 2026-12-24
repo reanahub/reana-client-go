@@ -583,3 +583,33 @@ func (c *AuthenticatedClient) GetInteractiveSessionSecret(
 	}
 	return *response.Payload.SessionSecret, nil
 }
+
+// KeepReplyBody returns an operation option that stores the body of a
+// successful reply in body, so that a command can print exactly what the
+// server sent, including values that the client does not know yet.
+func KeepReplyBody(body *[]byte) operations.ClientOption {
+	return func(operation *runtime.ClientOperation) {
+		reader := operation.Reader
+		operation.Reader = runtime.ClientResponseReaderFunc(
+			func(response runtime.ClientResponse, consumer runtime.Consumer) (any, error) {
+				if response.Code() < 200 || response.Code() >= 300 {
+					return reader.ReadResponse(response, consumer)
+				}
+				data, err := io.ReadAll(
+					io.LimitReader(response.Body(), maxAPIResponseBytes+1),
+				)
+				if err != nil {
+					return nil, err
+				}
+				if len(data) > maxAPIResponseBytes {
+					return nil, ErrResponseTooLarge
+				}
+				*body = data
+				return reader.ReadResponse(
+					&bufferedResponse{ClientResponse: response, body: data},
+					consumer,
+				)
+			},
+		)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
+	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/filterer"
 	"github.com/reanahub/reana-client-go/pkg/validator"
@@ -302,26 +303,34 @@ func (r *logsCommandRunner) getLogsWithStatus(
 	return *workflowLogs.WorkflowLogs, statusResponse.GetPayload().Status, nil
 }
 
+// getLogsDocument retrieves the logs document of a workflow, as the server
+// sent it.
+func (r *logsCommandRunner) getLogsDocument(
+	logsParams *operations.GetWorkflowLogsParams,
+) (string, error) {
+	logsResp, err := r.api.Operations.GetWorkflowLogs(logsParams, nil)
+	if err != nil {
+		return "", err
+	}
+	if r.options.follow && !logsResp.GetPayload().LiveLogsEnabled {
+		return "", fmt.Errorf(
+			"live logs are not enabled, please rerun the command without the --follow flag",
+		)
+	}
+	return logsResp.GetPayload().Logs, nil
+}
+
 // getLogs retrieves logs of a workflow and unmarshals data into logs structure.
 func (r *logsCommandRunner) getLogs(
 	logsParams *operations.GetWorkflowLogsParams,
 ) (logs, error) {
 	var workflowLogs logs
-	logsResp, err := r.api.Operations.GetWorkflowLogs(logsParams, nil)
+	document, err := r.getLogsDocument(logsParams)
 	if err != nil {
 		return workflowLogs, err
 	}
-	if r.options.follow && !logsResp.GetPayload().LiveLogsEnabled {
-		return workflowLogs, fmt.Errorf(
-			"live logs are not enabled, please rerun the command without the --follow flag",
-		)
-	}
-
-	err = json.Unmarshal([]byte(logsResp.GetPayload().Logs), &workflowLogs)
-	if err != nil {
-		return workflowLogs, err
-	}
-	return workflowLogs, nil
+	err = json.Unmarshal([]byte(document), &workflowLogs)
+	return workflowLogs, err
 }
 
 // validateOptions validates the options of the logs command.
@@ -348,24 +357,40 @@ func (r *logsCommandRunner) retrieveLogs(
 	cmd *cobra.Command,
 	steps []string,
 ) error {
-	workflowLogs, err := r.getLogs(logsParams)
-	if err != nil {
-		return err
-	}
-
-	err = filterJobLogs(&workflowLogs.JobLogs, filters)
-	if err != nil {
-		return err
-	}
-
-	if r.options.jsonOutput {
-		err := displayer.DisplayJsonOutput(workflowLogs, cmd.OutOrStdout())
+	if !r.options.jsonOutput && !hasJobLogFilters(filters) {
+		workflowLogs, err := r.getLogs(logsParams)
 		if err != nil {
 			return err
 		}
-	} else {
 		displayHumanFriendlyLogs(cmd, workflowLogs, steps)
+		return nil
 	}
+
+	document, err := r.getLogsDocument(logsParams)
+	if err != nil {
+		return err
+	}
+	// Filter the document as the server sent it, so that JSON output keeps
+	// all its values, including those that the client does not know yet.
+	logsDocument, err := datautils.DecodeJSONObject([]byte(document))
+	if err != nil {
+		return err
+	}
+	filterJobLogs(logsDocument, filters)
+
+	if r.options.jsonOutput {
+		return displayer.DisplayJsonOutput(logsDocument, cmd.OutOrStdout())
+	}
+
+	filteredDocument, err := json.Marshal(logsDocument)
+	if err != nil {
+		return err
+	}
+	var workflowLogs logs
+	if err := json.Unmarshal(filteredDocument, &workflowLogs); err != nil {
+		return err
+	}
+	displayHumanFriendlyLogs(cmd, workflowLogs, steps)
 	return nil
 }
 
@@ -419,40 +444,35 @@ func parseLogsFilters(filterInput []string) (filterer.Filters, error) {
 	return filters, nil
 }
 
-// filterJobLogs returns a subset of jobLogs based on the given filters.
-func filterJobLogs(
-	jobLogs *map[string]jobLogItem,
-	filters filterer.Filters,
-) error {
-	// Convert to a map based on json properties
-	var jobLogsMap map[string]map[string]string
-	jsonLogs, err := json.Marshal(jobLogs)
-	if err != nil {
-		return err
+// hasJobLogFilters reports whether the client filters the job logs; the
+// server applies the step filter itself.
+func hasJobLogFilters(filters filterer.Filters) bool {
+	for _, filterKey := range filters.SingleFilterKeys {
+		if filterValue, _ := filters.GetSingle(filterKey); filterValue != "" {
+			return true
+		}
 	}
-	err = json.Unmarshal(jsonLogs, &jobLogsMap)
-	if err != nil {
-		return err
-	}
+	return false
+}
 
-	var unwantedLogs []string
-	for jobLogKey, jobLogValue := range jobLogsMap {
+// filterJobLogs removes the job logs of a logs document that do not match
+// the given filters.
+func filterJobLogs(logsDocument map[string]any, filters filterer.Filters) {
+	jobLogs, _ := logsDocument["job_logs"].(map[string]any)
+	for jobLogKey, jobLogValue := range jobLogs {
+		jobLog, _ := jobLogValue.(map[string]any)
 		for _, filterKey := range filters.SingleFilterKeys {
 			filterValue, _ := filters.GetSingle(filterKey)
 			if filterKey == "compute_backend" {
 				filterValue = config.ReanaComputeBackends[strings.ToLower(filterValue)]
 			}
-			if filterValue != "" && jobLogValue[filterKey] != filterValue {
-				unwantedLogs = append(unwantedLogs, jobLogKey)
+			if value, _ := jobLog[filterKey].(string); filterValue != "" &&
+				value != filterValue {
+				delete(jobLogs, jobLogKey)
 				break
 			}
 		}
 	}
-
-	for _, log := range unwantedLogs {
-		delete(*jobLogs, log)
-	}
-	return nil
 }
 
 // displayHumanFriendlyLogs displays the logs in a human friendly way.

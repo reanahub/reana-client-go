@@ -9,8 +9,10 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
 	"testing"
 
@@ -413,44 +415,31 @@ func TestParseLogsFilters(t *testing.T) {
 }
 
 func TestFilterJobLogs(t *testing.T) {
+	jobLog := func(computeBackend, status, dockerImg string) map[string]any {
+		return map[string]any{
+			"compute_backend": computeBackend,
+			"status":          status,
+			"docker_img":      dockerImg,
+		}
+	}
+	allJobLogs := func() map[string]any {
+		return map[string]any{
+			"1": jobLog("Kubernetes", "running", "docker"),
+			"2": jobLog("Slurm", "created", "docker2"),
+			"3": jobLog("HTCondor", "created", "docker3"),
+		}
+	}
 	tests := map[string]struct {
 		filterInput []string
-		wantLogs    map[string]jobLogItem
+		wantJobs    []string
 	}{
 		"no filters": {
 			filterInput: []string{},
-			wantLogs: map[string]jobLogItem{
-				"1": {
-					ComputeBackend: "Kubernetes",
-					Status:         "running",
-					DockerImg:      "docker",
-				},
-				"2": {
-					ComputeBackend: "Slurm",
-					Status:         "created",
-					DockerImg:      "docker2",
-				},
-				"3": {
-					ComputeBackend: "HTCondor",
-					Status:         "created",
-					DockerImg:      "docker3",
-				},
-			},
+			wantJobs:    []string{"1", "2", "3"},
 		},
 		"single filter": {
 			filterInput: []string{"status=created"},
-			wantLogs: map[string]jobLogItem{
-				"2": {
-					ComputeBackend: "Slurm",
-					Status:         "created",
-					DockerImg:      "docker2",
-				},
-				"3": {
-					ComputeBackend: "HTCondor",
-					Status:         "created",
-					DockerImg:      "docker3",
-				},
-			},
+			wantJobs:    []string{"2", "3"},
 		},
 		"multiple filters": {
 			filterInput: []string{
@@ -458,23 +447,11 @@ func TestFilterJobLogs(t *testing.T) {
 				"compute_backend=slurm",
 				"docker_img=docker2",
 			},
-			wantLogs: map[string]jobLogItem{
-				"2": {
-					ComputeBackend: "Slurm",
-					Status:         "created",
-					DockerImg:      "docker2",
-				},
-			},
+			wantJobs: []string{"2"},
 		},
 		"uppercase compute_backend": {
 			filterInput: []string{"compute_backend=KUBERNETES"},
-			wantLogs: map[string]jobLogItem{
-				"1": {
-					ComputeBackend: "Kubernetes",
-					Status:         "running",
-					DockerImg:      "docker",
-				},
-			},
+			wantJobs:    []string{"1"},
 		},
 	}
 
@@ -492,32 +469,66 @@ func TestFilterJobLogs(t *testing.T) {
 				)
 			}
 
-			jobLogs := map[string]jobLogItem{
-				"1": {
-					ComputeBackend: "Kubernetes",
-					Status:         "running",
-					DockerImg:      "docker",
-				},
-				"2": {
-					ComputeBackend: "Slurm",
-					Status:         "created",
-					DockerImg:      "docker2",
-				},
-				"3": {
-					ComputeBackend: "HTCondor",
-					Status:         "created",
-					DockerImg:      "docker3",
-				},
+			logsDocument := map[string]any{"job_logs": allJobLogs()}
+			filterJobLogs(logsDocument, filters)
+
+			wantJobLogs := map[string]any{}
+			for _, job := range test.wantJobs {
+				wantJobLogs[job] = allJobLogs()[job]
 			}
-			err = filterJobLogs(&jobLogs, filters)
-			if err != nil {
-				t.Fatalf(
-					"filterJobLogs returned an unexpected error: %s",
-					err.Error(),
+			if got := logsDocument["job_logs"]; !reflect.DeepEqual(
+				got,
+				wantJobLogs,
+			) {
+				t.Errorf("expected %#v, got %#v", wantJobLogs, got)
+			}
+		})
+	}
+}
+
+func TestLogsJSONKeepsServerValues(t *testing.T) {
+	workflowName := "my_workflow"
+	reply, err := os.ReadFile("../testdata/inputs/logs_newer_server.json")
+	if err != nil {
+		t.Fatalf("Error while reading response file: %v", err)
+	}
+	var payload struct{ Logs string }
+	if err := json.Unmarshal(reply, &payload); err != nil {
+		t.Fatalf("Error while decoding response file: %v", err)
+	}
+
+	tests := map[string]struct {
+		filters    []string
+		removedJob string
+	}{
+		"without filters": {},
+		"with filters": {
+			filters:    []string{"--filter", "compute_backend=kubernetes"},
+			removedJob: "2",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			output := runCommandWithReplies(
+				t,
+				map[string]string{
+					fmt.Sprintf(logsPathTemplate, workflowName): "logs_newer_server.json",
+				},
+				append(
+					[]string{"logs", "-w", workflowName, "--json"},
+					test.filters...)...,
+			)
+
+			want := decodeJSONText(t, payload.Logs).(map[string]any)
+			if test.removedJob != "" {
+				delete(want["job_logs"].(map[string]any), test.removedJob)
+			}
+			if got := decodeJSONText(t, output); !reflect.DeepEqual(got, want) {
+				t.Errorf(
+					"Expected the server values %v, got:\n%s",
+					want,
+					output,
 				)
-			}
-			if !reflect.DeepEqual(jobLogs, test.wantLogs) {
-				t.Errorf("expected %#v, got %#v", test.wantLogs, jobLogs)
 			}
 		})
 	}

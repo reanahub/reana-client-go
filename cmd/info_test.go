@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -229,5 +230,35 @@ func TestInfoQuotaPeriodIsPrintedAfterInfoBlock(t *testing.T) {
 			quotaIdx,
 			output,
 		)
+	}
+}
+
+func TestInfoJSONKeepsServerValues(t *testing.T) {
+	output := runCommandWithReplies(
+		t,
+		map[string]string{
+			infoServerPath:      "info_newer_server.json",
+			quotaShowServerPath: "quota_show_complete.json",
+		},
+		"info", "--json",
+	)
+
+	got := decodeJSONText(t, output).(map[string]any)
+	for _, key := range []string{
+		"cpu_quota_period_months",
+		"current_cpu_quota_period_start",
+		"current_cpu_quota_period_end",
+	} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("Expected %s in output:\n%s", key, output)
+		}
+		delete(got, key)
+	}
+	reply, err := os.ReadFile("../testdata/inputs/info_newer_server.json")
+	if err != nil {
+		t.Fatalf("Error while reading response file: %v", err)
+	}
+	if want := decodeJSONText(t, string(reply)); !reflect.DeepEqual(got, want) {
+		t.Errorf("Expected the server values %v, got:\n%s", want, output)
 	}
 }
