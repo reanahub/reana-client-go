@@ -106,6 +106,19 @@ func (e *stepSkipped) Error() string {
 	return e.reason
 }
 
+// assertionFailed carries the complete sentence that explains a failed step.
+type assertionFailed struct {
+	reason string
+}
+
+func (e *assertionFailed) Error() string {
+	return e.reason
+}
+
+func failf(format string, arguments ...any) error {
+	return &assertionFailed{reason: fmt.Sprintf(format, arguments...)}
+}
+
 type stepHandler func(workflow string, arguments map[string]string) error
 
 type stepDefinition struct {

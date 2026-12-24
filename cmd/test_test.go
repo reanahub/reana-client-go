@@ -322,7 +322,7 @@ Scenario: workflow failed
 	// A failed scenario is a result, so it stays on standard output.
 	wantOutput := `Scenario "workflow failed" failed.
   Step: the engine logs should contain "missing text"
-  Reason: engine logs do not contain "missing text"
+  Reason: The engine logs do not contain "missing text".
 1 failed
 `
 	if output != wantOutput {

@@ -50,11 +50,11 @@ func workspaceDownloadPath(value string) string {
 func humanReadableToBytes(value string) (int64, error) {
 	matches := dimensionPattern.FindStringSubmatch(value)
 	if matches == nil {
-		return 0, fmt.Errorf("unable to parse %q", value)
+		return 0, failf(`The size "%s" cannot be parsed.`, value)
 	}
 	size, err := strconv.ParseFloat(matches[1], 64)
 	if err != nil {
-		return 0, fmt.Errorf("unable to parse %q: %w", value, err)
+		return 0, failf(`The size "%s" cannot be parsed.`, value)
 	}
 	units := map[string]float64{
 		"":      1,
@@ -68,7 +68,11 @@ func humanReadableToBytes(value string) (int64, error) {
 	}
 	multiplier, ok := units[matches[2]]
 	if !ok {
-		return 0, fmt.Errorf("unknown unit %q", matches[2])
+		return 0, failf(
+			`The size "%s" has an unknown unit "%s".`,
+			value,
+			matches[2],
+		)
 	}
 	return int64(size * multiplier), nil
 }
@@ -95,17 +99,32 @@ func singleFile(
 	fileName string,
 	dataFetcher DataFetcher,
 ) (FileInfo, error) {
-	files, err := dataFetcher.Files(workflow, fileName)
+	files, err := dataFetcher.Files(workflow, cleanWorkspacePath(fileName))
 	if err != nil {
 		return FileInfo{}, err
 	}
-	if len(files) != 1 {
-		return FileInfo{}, fmt.Errorf(
-			"the specified file name (%s) is not in the workspace",
+	if len(files) == 0 {
+		return FileInfo{}, failf(`No workspace entry matches "%s".`, fileName)
+	}
+	if len(files) > 1 {
+		return FileInfo{}, failf(
+			`The workspace contains %d entries matching "%s"; expected exactly one.`,
+			len(files),
 			fileName,
 		)
 	}
 	return files[0], nil
+}
+
+func minutesLimit(value string) (float64, error) {
+	minutes, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return 0, failf(
+			`The duration limit "%s" must be a number of minutes.`,
+			value,
+		)
+	}
+	return minutes, nil
 }
 
 func totalWorkspaceSize(
@@ -174,7 +193,7 @@ func findJob(logs WorkflowLogs, stepName string) (JobLog, error) {
 	if found {
 		return selected, nil
 	}
-	return JobLog{}, fmt.Errorf("the specified step name is invalid")
+	return JobLog{}, failf(`No job was found for the step "%s".`, stepName)
 }
 
 func parseWorkflowTime(value string) (time.Time, error) {
@@ -233,11 +252,11 @@ func assertWorkflowStatus(dataFetcher DataFetcher) stepHandler {
 			return err
 		}
 		if status.Status != expected {
-			return fmt.Errorf(
-				"workflow %q is not %q; its status is %q",
+			return failf(
+				`The status of the workflow "%s" is "%s"; expected "%s".`,
 				workflow,
-				expected,
 				status.Status,
+				expected,
 			)
 		}
 		return nil
@@ -263,7 +282,7 @@ func assertAllOutputs(dataFetcher DataFetcher) stepHandler {
 				return err
 			}
 			if !included {
-				return fmt.Errorf("workspace does not contain %q", output)
+				return failf(`The workspace does not contain "%s".`, output)
 			}
 		}
 		return nil
@@ -275,8 +294,7 @@ func assertWorkspaceContains(
 	expected bool,
 ) stepHandler {
 	return func(workflow string, arguments map[string]string) error {
-		// Normalise quotes for every filename alias. The Python implementation
-		// misses this for its unquoted-pattern alias, contrary to its own docs.
+		// Normalise quotes for every filename alias.
 		fileName := stripQuotes(arguments["filename"])
 		included, err := fileInWorkspace(workflow, fileName, dataFetcher)
 		if err != nil {
@@ -284,12 +302,18 @@ func assertWorkspaceContains(
 		}
 		if included != expected {
 			if expected {
-				return fmt.Errorf("workspace does not contain %q", fileName)
+				return failf(`The workspace does not contain "%s".`, fileName)
 			}
-			return fmt.Errorf("workspace contains %q", fileName)
+			return failf(`The workspace contains "%s".`, fileName)
 		}
 		return nil
 	}
+}
+
+var logsNames = map[string]string{
+	"all":    "The logs",
+	"engine": "The engine logs",
+	"job":    "The job logs",
 }
 
 func assertLogsContain(dataFetcher DataFetcher, source string) stepHandler {
@@ -317,7 +341,7 @@ func assertLogsContain(dataFetcher DataFetcher, source string) stepHandler {
 			}
 		}
 		if !contains {
-			return fmt.Errorf("%s logs do not contain %q", source, content)
+			return failf(`%s do not contain "%s".`, logsNames[source], content)
 		}
 		return nil
 	}
@@ -336,8 +360,8 @@ func assertStepLogsContain(dataFetcher DataFetcher) stepHandler {
 			return err
 		}
 		if !strings.Contains(job.Logs, content) {
-			return fmt.Errorf(
-				"logs for step %q do not contain %q",
+			return failf(
+				`The job logs for the step "%s" do not contain "%s".`,
 				stepName,
 				content,
 			)
@@ -348,8 +372,11 @@ func assertStepLogsContain(dataFetcher DataFetcher) stepHandler {
 
 func assertFileContains(dataFetcher DataFetcher) stepHandler {
 	return func(workflow string, arguments map[string]string) error {
-		fileName := workspaceDownloadPath(arguments["filename"])
-		file, err := dataFetcher.Download(workflow, fileName)
+		fileName := stripQuotes(arguments["filename"])
+		file, err := dataFetcher.Download(
+			workflow,
+			workspaceDownloadPath(fileName),
+		)
 		if err != nil {
 			return err
 		}
@@ -359,11 +386,15 @@ func assertFileContains(dataFetcher DataFetcher) stepHandler {
 			}
 		}
 		if !utf8.Valid(file.Content) {
-			return fmt.Errorf("file %q does not contain valid UTF-8", fileName)
+			return failf(`The file "%s" is not valid UTF-8 text.`, fileName)
 		}
 		content := arguments["content"]
 		if !strings.Contains(string(file.Content), content) {
-			return fmt.Errorf("file %q does not contain %q", fileName, content)
+			return failf(
+				`The file "%s" does not contain "%s".`,
+				fileName,
+				content,
+			)
 		}
 		return nil
 	}
@@ -371,10 +402,23 @@ func assertFileContains(dataFetcher DataFetcher) stepHandler {
 
 func assertFileChecksum(dataFetcher DataFetcher) stepHandler {
 	return func(workflow string, arguments map[string]string) error {
-		algorithm := strings.ToLower(stripQuotes(arguments["algorithm"]))
-		fileName := workspaceDownloadPath(arguments["filename"])
-		expected := strings.ToLower(stripQuotes(arguments["checksum"]))
-		file, err := dataFetcher.Download(workflow, fileName)
+		algorithm := stripQuotes(arguments["algorithm"])
+		fileName := stripQuotes(arguments["filename"])
+		written := stripQuotes(arguments["checksum"])
+		expected := strings.ToLower(written)
+		switch strings.ToLower(algorithm) {
+		case "sha256", "sha512", "md5", "adler32":
+		default:
+			return failf(
+				`The checksum algorithm "%s" is not supported; use sha256, sha512, md5 or adler32.`,
+				algorithm,
+			)
+		}
+		algorithm = strings.ToLower(algorithm)
+		file, err := dataFetcher.Download(
+			workflow,
+			workspaceDownloadPath(fileName),
+		)
 		if err != nil {
 			return err
 		}
@@ -395,18 +439,14 @@ func assertFileChecksum(dataFetcher DataFetcher) stepHandler {
 				16,
 			)
 			expected = strings.TrimPrefix(expected, "0x")
-		default:
-			return fmt.Errorf(
-				"unsupported checksum algorithm %q; supported algorithms: sha256, sha512, md5, adler32",
-				algorithm,
-			)
 		}
 		if checksum != expected {
-			return fmt.Errorf(
-				"checksum of file %q is not %q; actual checksum: %q",
+			return failf(
+				`The %s checksum of the file "%s" is "%s"; expected "%s".`,
+				algorithm,
 				fileName,
-				expected,
 				checksum,
+				written,
 			)
 		}
 		return nil
@@ -415,10 +455,8 @@ func assertFileChecksum(dataFetcher DataFetcher) stepHandler {
 
 func assertWorkflowDuration(dataFetcher DataFetcher) stepHandler {
 	return func(workflow string, arguments map[string]string) error {
-		minutes, err := strconv.ParseFloat(
-			stripQuotes(arguments["n_minutes"]),
-			64,
-		)
+		limit := stripQuotes(arguments["n_minutes"])
+		minutes, err := minutesLimit(limit)
 		if err != nil {
 			return err
 		}
@@ -436,10 +474,10 @@ func assertWorkflowDuration(dataFetcher DataFetcher) stepHandler {
 		}
 		duration := finishedAt.Sub(startedAt).Minutes()
 		if duration >= minutes {
-			return fmt.Errorf(
-				"workflow took %.2f minutes, expected less than %.2f minutes",
+			return failf(
+				"The workflow took %.2f minutes; expected less than %s minutes.",
 				duration,
-				minutes,
+				limit,
 			)
 		}
 		return nil
@@ -449,10 +487,8 @@ func assertWorkflowDuration(dataFetcher DataFetcher) stepHandler {
 func assertStepDuration(dataFetcher DataFetcher) stepHandler {
 	return func(workflow string, arguments map[string]string) error {
 		stepName := stripQuotes(arguments["step_name"])
-		minutes, err := strconv.ParseFloat(
-			stripQuotes(arguments["n_minutes"]),
-			64,
-		)
+		limit := stripQuotes(arguments["n_minutes"])
+		minutes, err := minutesLimit(limit)
 		if err != nil {
 			return err
 		}
@@ -474,11 +510,11 @@ func assertStepDuration(dataFetcher DataFetcher) stepHandler {
 		}
 		duration := finishedAt.Sub(startedAt).Minutes()
 		if duration >= minutes {
-			return fmt.Errorf(
-				"step %q took %.2f minutes, expected less than %.2f minutes",
+			return failf(
+				`The step "%s" took %.2f minutes; expected less than %s minutes.`,
 				stepName,
 				duration,
-				minutes,
+				limit,
 			)
 		}
 		return nil
@@ -491,14 +527,14 @@ func assertExactFileSize(dataFetcher DataFetcher) stepHandler {
 		if err != nil {
 			return err
 		}
-		fileName := cleanWorkspacePath(arguments["filename"])
+		fileName := stripQuotes(arguments["filename"])
 		file, err := singleFile(workflow, fileName, dataFetcher)
 		if err != nil {
 			return err
 		}
 		if file.Size != expected {
-			return fmt.Errorf(
-				"size of file %q is %d bytes, expected %d bytes",
+			return failf(
+				`The size of the file "%s" is %d bytes; expected %d bytes.`,
 				fileName,
 				file.Size,
 				expected,
@@ -521,14 +557,14 @@ func assertApproximateFileSize(dataFetcher DataFetcher) stepHandler {
 		if lower > upper {
 			lower, upper = upper, lower
 		}
-		fileName := cleanWorkspacePath(arguments["filename"])
+		fileName := stripQuotes(arguments["filename"])
 		file, err := singleFile(workflow, fileName, dataFetcher)
 		if err != nil {
 			return err
 		}
 		if file.Size < lower || file.Size > upper {
-			return fmt.Errorf(
-				"size of file %q is %d bytes, expected between %d and %d bytes",
+			return failf(
+				`The size of the file "%s" is %d bytes; expected between %d and %d bytes.`,
 				fileName,
 				file.Size,
 				lower,
@@ -553,15 +589,15 @@ func assertWorkspaceSize(
 			return err
 		}
 		if maximum && actual > expected {
-			return fmt.Errorf(
-				"workspace size is %d bytes, expected no more than %d bytes",
+			return failf(
+				"The workspace size is %d bytes; expected at most %d bytes.",
 				actual,
 				expected,
 			)
 		}
 		if !maximum && actual < expected {
-			return fmt.Errorf(
-				"workspace size is %d bytes, expected at least %d bytes",
+			return failf(
+				"The workspace size is %d bytes; expected at least %d bytes.",
 				actual,
 				expected,
 			)
