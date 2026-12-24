@@ -168,8 +168,10 @@ func FormatSessionURI(
 	}
 
 	sessionURL := base.ResolveReference(sessionPath)
-	query := sessionURL.Query()
-	query.Set("token", sessionSecret)
-	sessionURL.RawQuery = query.Encode()
+	if sessionSecret != "" {
+		query := sessionURL.Query()
+		query.Set("token", sessionSecret)
+		sessionURL.RawQuery = query.Encode()
+	}
 	return sessionURL.String(), nil
 }

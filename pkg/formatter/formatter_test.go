@@ -384,6 +384,12 @@ func TestFormatSessionURI(t *testing.T) {
 			secret:    "secret+/=?",
 			want:      "https://server.com/reana/notebook/my%20file?token=secret%2B%2F%3D%3F&view=lab",
 		},
+		"no secret": {
+			serverURL: "https://server.com",
+			path:      "/api/",
+			secret:    "",
+			want:      "https://server.com/api/",
+		},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

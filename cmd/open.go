@@ -13,6 +13,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/formatter"
@@ -116,8 +117,18 @@ func (o *openOptions) run(cmd *cobra.Command) error {
 		cmd.Context(),
 		o.workflow,
 	)
-	if err != nil {
+	if auth.IsAuthenticationError(err) {
 		return err
+	}
+	if err != nil {
+		// The session is already open, so report the missing access token
+		// as a warning rather than as a failed open.
+		log.Debugf(
+			"could not fetch interactive session secret for %q: %v",
+			o.workflow,
+			err,
+		)
+		sessionSecret = ""
 	}
 	sessionURI, err := formatter.FormatSessionURI(
 		o.serverURL,
@@ -134,6 +145,16 @@ func (o *openOptions) run(cmd *cobra.Command) error {
 		false,
 		cmd,
 	)
+	if sessionSecret == "" {
+		displayer.DisplayMessage(
+			"The interactive session was opened, but its access token "+
+				"could not be retrieved, so the URL below is incomplete. "+
+				"Run `reana-client-go list --sessions` to get the full URL.",
+			displayer.Warning,
+			false,
+			cmd,
+		)
+	}
 	displayer.PrintColorable(sessionURI+"\n", cmd.OutOrStdout(), text.FgGreen)
 	cmd.PrintErrln(
 		"It could take several minutes to start the interactive session.",

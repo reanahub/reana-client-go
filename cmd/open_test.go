@@ -133,7 +133,7 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-func TestOpenReturnsErrorWhenSessionSecretFetchFails(t *testing.T) {
+func TestOpenReportsSuccessWhenSessionSecretFetchFails(t *testing.T) {
 	workflowName := "my_workflow"
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
@@ -146,6 +146,9 @@ func TestOpenReturnsErrorWhenSessionSecretFetchFails(t *testing.T) {
 				)
 			case strings.HasSuffix(r.URL.Path, "/interactive-session-secret"):
 				w.WriteHeader(http.StatusInternalServerError)
+			case r.URL.Path == "/api/info":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{}`))
 			default:
 				t.Errorf("unexpected request to %q", r.URL.Path)
 			}
@@ -157,7 +160,7 @@ func TestOpenReturnsErrorWhenSessionSecretFetchFails(t *testing.T) {
 	viper.Set("server-url", server.URL)
 	t.Cleanup(viper.Reset)
 
-	_, err := ExecuteCommand(
+	stdout, stderr, err := executeCommandStreams(
 		NewRootCmd(),
 		"open",
 		"-t",
@@ -165,7 +168,26 @@ func TestOpenReturnsErrorWhenSessionSecretFetchFails(t *testing.T) {
 		"-w",
 		workflowName,
 	)
-	if err == nil {
-		t.Fatal("expected an error when the session secret fetch fails")
+	if err != nil {
+		t.Fatalf("expected the open to succeed, got %v", err)
+	}
+	for _, want := range []string{
+		"Interactive session opened successfully",
+		server.URL + "/session1\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("expected stdout to contain %q, got:\n%s", want, stdout)
+		}
+	}
+	for _, want := range []string{
+		"its access token could not be retrieved",
+		"Run `reana-client-go list --sessions` to get the full URL.",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("expected stderr to contain %q, got:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stdout+stderr, "token=") {
+		t.Errorf("expected no token in the URL, got:\n%s%s", stdout, stderr)
 	}
 }
