@@ -222,9 +222,12 @@ func uploadFileAs(
 	}
 	if response.StatusCode < http.StatusOK ||
 		response.StatusCode >= http.StatusMultipleChoices {
-		return "", errors.New(serverreply.Message(
-			response.StatusCode, response.Status, responseBody,
-		))
+		return "", &client.ServerError{
+			Status: response.StatusCode,
+			Message: serverreply.Message(
+				response.StatusCode, response.Status, responseBody,
+			),
+		}
 	}
 	var payload struct {
 		Message string `json:"message"`

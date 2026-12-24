@@ -37,6 +37,11 @@ func (e *ServerError) Unwrap() error {
 	return e.Err
 }
 
+// HTTPStatus returns the HTTP status of the server reply.
+func (e *ServerError) HTTPStatus() int {
+	return e.Status
+}
+
 // bufferedResponse keeps the body of an error reply, so that the generated
 // reader can decode it and the message can still be shown afterwards.
 type bufferedResponse struct {

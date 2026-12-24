@@ -180,6 +180,49 @@ func TestUploadContinuesAfterIndividualFailures(t *testing.T) {
 	}
 }
 
+func TestUploadStopsWhenAccessTokenIsRejected(t *testing.T) {
+	dir := t.TempDir()
+	files := []string{
+		filepath.Join(dir, "first.txt"),
+		filepath.Join(dir, "second.txt"),
+	}
+	for _, file := range files {
+		if err := os.WriteFile(file, []byte("content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var mu sync.Mutex
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			requests++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"Invalid access token."}`))
+		},
+	))
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		viper.Reset()
+		server.Close()
+	})
+
+	args := []string{"upload", "-t", "1234", "-w", "my_workflow"}
+	_, err := ExecuteCommand(NewRootCmd(), append(args, files...)...)
+	if err == nil || !strings.Contains(err.Error(), "Invalid access token.") {
+		t.Fatalf("expected the server's 401 message, got %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if requests != 1 {
+		t.Errorf("expected one upload request, got %d", requests)
+	}
+}
+
 func writeUploadTestFiles(t *testing.T, files map[string]string) {
 	t.Helper()
 	for path, content := range files {

@@ -1370,8 +1370,14 @@ func IsJWT(token string) bool {
 	return len(parts) == 3 && parts[0] != "" && parts[1] != "" && parts[2] != ""
 }
 
-// IsAuthenticationError reports whether err is intended as a user-facing auth error.
+// IsAuthenticationError reports whether err is intended as a user-facing auth
+// error, or is a server reply that rejects the user's credentials.
 func IsAuthenticationError(err error) bool {
 	var target *AuthenticationError
-	return errors.As(err, &target)
+	if errors.As(err, &target) {
+		return true
+	}
+	var reply interface{ HTTPStatus() int }
+	return errors.As(err, &reply) &&
+		reply.HTTPStatus() == http.StatusUnauthorized
 }

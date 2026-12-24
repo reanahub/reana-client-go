@@ -2935,6 +2935,23 @@ func TestIsAuthenticationErrorDetectsWrappedAuthenticationErrors(t *testing.T) {
 	}
 }
 
+type statusError int
+
+func (e statusError) Error() string { return http.StatusText(int(e)) }
+
+func (e statusError) HTTPStatus() int { return int(e) }
+
+func TestIsAuthenticationErrorDetectsUnauthorisedServerReplies(t *testing.T) {
+	if !IsAuthenticationError(fmt.Errorf("listing: %w", statusError(401))) {
+		t.Fatal("expected a wrapped 401 server reply to be detected")
+	}
+	for _, status := range []int{403, 404, 500} {
+		if IsAuthenticationError(statusError(status)) {
+			t.Fatalf("a %d server reply must not be reported", status)
+		}
+	}
+}
+
 func readForm(t *testing.T, request *http.Request) url.Values {
 	t.Helper()
 	contents, err := io.ReadAll(request.Body)

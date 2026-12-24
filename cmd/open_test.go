@@ -191,3 +191,42 @@ func TestOpenReportsSuccessWhenSessionSecretFetchFails(t *testing.T) {
 		t.Errorf("expected no token in the URL, got:\n%s%s", stdout, stderr)
 	}
 }
+
+func TestOpenStopsWhenSessionSecretFetchIsUnauthorised(t *testing.T) {
+	workflowName := "my_workflow"
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == fmt.Sprintf(openPathTemplate, workflowName, config.InteractiveSessionTypes[0]):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(
+					[]byte(`{"path": "/session1", "info": {}}`),
+				)
+			case strings.HasSuffix(r.URL.Path, "/interactive-session-secret"):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"message": "Invalid access token."}`))
+			default:
+				t.Errorf("unexpected request to %q", r.URL.Path)
+			}
+		},
+	))
+	defer server.Close()
+
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(viper.Reset)
+
+	_, err := ExecuteCommand(
+		NewRootCmd(),
+		"open",
+		"-t",
+		"1234",
+		"-w",
+		workflowName,
+	)
+	if err == nil || !strings.Contains(err.Error(), "Invalid access token.") {
+		t.Fatalf("expected the server's 401 message, got %v", err)
+	}
+}

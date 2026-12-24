@@ -328,8 +328,11 @@ func TestList(t *testing.T) {
 	}
 }
 
-func TestListDegradesToPlaceholderWhenSessionSecretFetchFails(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(
+// newListSessionsServer serves two workflows with open sessions; fetching the
+// session secret of other_workflow fails with secretStatus.
+func newListSessionsServer(t *testing.T, secretStatus int) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case r.URL.Path == listServerPath:
@@ -369,7 +372,11 @@ func TestListDegradesToPlaceholderWhenSessionSecretFetchFails(t *testing.T) {
             }`))
 			case strings.HasSuffix(r.URL.Path, "/interactive-session-secret"):
 				if strings.Contains(r.URL.Path, "other_workflow") {
-					w.WriteHeader(http.StatusInternalServerError)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(secretStatus)
+					_, _ = w.Write(
+						[]byte(`{"message": "Invalid access token."}`),
+					)
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -384,6 +391,10 @@ func TestListDegradesToPlaceholderWhenSessionSecretFetchFails(t *testing.T) {
 			}
 		},
 	))
+}
+
+func TestListDegradesToPlaceholderWhenSessionSecretFetchFails(t *testing.T) {
+	server := newListSessionsServer(t, http.StatusInternalServerError)
 	defer server.Close()
 
 	savedTestServer(t, server.URL, false)
@@ -403,6 +414,20 @@ func TestListDegradesToPlaceholderWhenSessionSecretFetchFails(t *testing.T) {
 	}
 	if !strings.Contains(out, "(unavailable)") {
 		t.Errorf("expected a placeholder for the failed row, got %q", out)
+	}
+}
+
+func TestListStopsWhenSessionSecretFetchIsUnauthorised(t *testing.T) {
+	server := newListSessionsServer(t, http.StatusUnauthorized)
+	defer server.Close()
+
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(viper.Reset)
+
+	_, err := ExecuteCommand(NewRootCmd(), "list", "-t", "1234", "-s")
+	if err == nil || !strings.Contains(err.Error(), "Invalid access token.") {
+		t.Fatalf("expected the server's 401 message, got %v", err)
 	}
 }
 
