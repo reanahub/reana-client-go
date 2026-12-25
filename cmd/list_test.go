@@ -165,8 +165,9 @@ func TestList(t *testing.T) {
 				"1024", "2/2", "498",
 				"my_workflow2", "12", "2022-08-10T17:14:12",
 				"2022-08-10T18:04:52", "-", "running", "my_workflow2_id",
-				" -1 ", "1/2",
+				"1/2",
 			},
+			unwanted: []string{" -1 "},
 		},
 		"raw size": {
 			serverResponses: map[string]ServerResponse{
@@ -176,8 +177,8 @@ func TestList(t *testing.T) {
 				},
 			},
 			args:     []string{"--include-workspace-size"},
-			expected: []string{"SIZE", "1024", " -1 "},
-			unwanted: []string{"1 KiB"},
+			expected: []string{"SIZE", "1024"},
+			unwanted: []string{"1 KiB", " -1 "},
 		},
 		"human readable size": {
 			serverResponses: map[string]ServerResponse{
@@ -842,6 +843,7 @@ func TestListJSONWorkspaceSizes(t *testing.T) {
                 {"name":"unknown.1","size":{"raw":-1,"human_readable":""}},
                 {"name":"empty.1","size":{"raw":0,"human_readable":"0 Bytes"}},
                 {"name":"missing.1"},
+                {"name":"null.1","size":{"raw":null,"human_readable":null}},
                 {"name":"known.1","size":{"raw":2590,"human_readable":"2.59 KB"}}
             ]}`), &payload)
 				if err != nil {
@@ -865,10 +867,12 @@ func TestListJSONWorkspaceSizes(t *testing.T) {
 					t.Fatal(err)
 				}
 				rows := decodeJSONOutputRows(t, out)
-				if len(rows) != 4 {
-					t.Fatalf("got %d rows, want 4", len(rows))
+				if len(rows) != 5 {
+					t.Fatalf("got %d rows, want 5", len(rows))
 				}
-				want := []any{json.Number("2590"), json.Number("0"), nil, nil}
+				want := []any{
+					json.Number("2590"), json.Number("0"), nil, nil, nil,
+				}
 				for i, row := range rows {
 					if row["size"] != want[i] {
 						t.Errorf(
@@ -884,6 +888,58 @@ func TestListJSONWorkspaceSizes(t *testing.T) {
 							row["run_number"],
 						)
 					}
+				}
+			},
+		)
+	}
+}
+
+func TestListTableWorkspaceSizes(t *testing.T) {
+	tests := map[bool][]string{
+		false: {"known 2590", "empty 0", "unknown -", "missing -", "null -"},
+		true: {
+			"known 2.53 KiB", "empty 0 Bytes", "unknown -", "missing -", "null -",
+		},
+	}
+	for humanReadable, want := range tests {
+		t.Run(
+			fmt.Sprintf("human-readable=%t", humanReadable),
+			func(t *testing.T) {
+				var payload operations.GetWorkflowsOKBody
+				err := json.Unmarshal([]byte(`{"items":[
+                {"name":"unknown.1","size":{"raw":-1,"human_readable":""}},
+                {"name":"empty.1","size":{"raw":0,"human_readable":"0 Bytes"}},
+                {"name":"missing.1"},
+                {"name":"null.1","size":{"raw":null,"human_readable":null}},
+                {"name":"known.1","size":{"raw":2590,"human_readable":"2.53 KiB"}}
+            ]}`), &payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := new(bytes.Buffer)
+				cmd := &cobra.Command{}
+				cmd.SetOut(out)
+				err = displayListPayload(
+					cmd,
+					&payload,
+					[]string{"name", "size"},
+					nil,
+					"",
+					nil,
+					"size",
+					false,
+					humanReadable,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+				var got []string
+				for _, line := range lines[1:] {
+					got = append(got, strings.Join(strings.Fields(line), " "))
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("rows = %q, want %q", got, want)
 				}
 			},
 		)

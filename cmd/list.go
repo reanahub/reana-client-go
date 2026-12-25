@@ -359,15 +359,18 @@ func displayListPayload(
 			case "user":
 				value = workflow.User
 			case "size":
-				if workflow.Size == nil ||
-					(jsonOutput && workflow.Size.Raw == -1) {
+				rawSize := knownWorkspaceSize(workflow.Size)
+				if rawSize == nil {
 					break
 				}
 				if humanReadable {
-					value = workflow.Size.HumanReadable
-					readableToRaw[value.(string)] = workflow.Size.Raw
+					if workflow.Size.HumanReadable == nil {
+						break
+					}
+					value = *workflow.Size.HumanReadable
+					readableToRaw[value.(string)] = *rawSize
 				} else {
-					value = int(workflow.Size.Raw)
+					value = int(*rawSize)
 				}
 			case "progress":
 				var finishedJobs, totalJobs int64
@@ -633,4 +636,15 @@ func getProgressField(value int64) string {
 		return "-"
 	}
 	return fmt.Sprintf("%d", value)
+}
+
+// knownWorkspaceSize returns the workspace size in bytes, or nil when it is
+// not known. Older servers send -1 for unknown sizes, newer ones null.
+func knownWorkspaceSize(
+	size *operations.GetWorkflowsOKBodyItemsItems0Size,
+) *int64 {
+	if size == nil || size.Raw == nil || *size.Raw == -1 {
+		return nil
+	}
+	return size.Raw
 }

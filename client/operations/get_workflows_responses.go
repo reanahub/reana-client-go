@@ -1466,16 +1466,16 @@ func (o *GetWorkflowsOKBodyItemsItems0ProgressTotal) UnmarshalBinary(b []byte) e
 }
 
 /*
-GetWorkflowsOKBodyItemsItems0Size get workflows o k body items items0 size
+GetWorkflowsOKBodyItemsItems0Size Last recorded disk usage of the workspace. Both values are null when the usage is not known or was not requested.
 swagger:model GetWorkflowsOKBodyItemsItems0Size
 */
 type GetWorkflowsOKBodyItemsItems0Size struct {
 
 	// human readable
-	HumanReadable string `json:"human_readable,omitempty"`
+	HumanReadable *string `json:"human_readable,omitempty"`
 
 	// raw
-	Raw int64 `json:"raw,omitempty"`
+	Raw *int64 `json:"raw,omitempty"`
 }
 
 // Validate validates this get workflows o k body items items0 size

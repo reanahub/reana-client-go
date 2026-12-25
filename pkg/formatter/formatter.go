@@ -132,9 +132,14 @@ func SortDataFrame(
 	}
 
 	if sortColumn == "size" && humanReadable {
-		var sortableSize []int
-		for _, v := range df.Col("size").Records() {
-			sortableSize = append(sortableSize, int(readableToRaw[v]))
+		// Unknown sizes stay null, so that they sort last.
+		sizes := df.Col("size")
+		sortableSize := make([]any, sizes.Len())
+		for i := range sortableSize {
+			size := sizes.Elem(i)
+			if raw, ok := readableToRaw[size.String()]; ok && !size.IsNA() {
+				sortableSize[i] = int(raw)
+			}
 		}
 		df = df.Mutate(series.New(sortableSize, series.Int, "sortable_size"))
 		sortColumn = "sortable_size"

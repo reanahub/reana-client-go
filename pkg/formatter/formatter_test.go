@@ -275,6 +275,30 @@ func TestSortDataFrame(t *testing.T) {
 			},
 			humanRead: true,
 		},
+		"sort size human_readable with unknown sizes": {
+			df: dataframe.New(
+				series.New(
+					[]any{nil, "0 Bytes", "1.92 MiB", nil, "192 KiB"},
+					series.String,
+					"size",
+				),
+			),
+			expected: dataframe.New(
+				series.New(
+					[]any{"1.92 MiB", "192 KiB", "0 Bytes", nil, nil},
+					series.String,
+					"size",
+				),
+			),
+			sortColumn: "size",
+			reverse:    true,
+			readToRaw: map[string]int64{
+				"0 Bytes":  0,
+				"1.92 MiB": 2013265,
+				"192 KiB":  196608,
+			},
+			humanRead: true,
+		},
 		"non-existent column": {
 			df: dataframe.New(
 				series.New([]string{"b", "a", "c"}, series.String, "col1"),
