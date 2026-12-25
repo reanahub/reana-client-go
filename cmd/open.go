@@ -169,7 +169,7 @@ func (o *openOptions) run(cmd *cobra.Command) error {
 	if maxInactivityDays != nil && maxInactivityDays.Value != nil {
 		cmd.PrintErrln(
 			fmt.Sprintf(
-				"Please note that it will be automatically closed after %s days of inactivity.",
+				"Please note that it will be automatically closed after %d days of inactivity.",
 				*maxInactivityDays.Value,
 			),
 		)

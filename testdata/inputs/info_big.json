@@ -5,7 +5,7 @@
   },
   "default_kubernetes_jobs_timeout": {
     "title": "Default timeout for Kubernetes jobs",
-    "value": "124"
+    "value": 124
   },
   "default_workspace": {
     "title": "Default workspace",
@@ -49,11 +49,11 @@
   },
   "maximum_interactive_session_inactivity_period": {
     "title": "Maximum inactivity period in days before automatic closure of interactive sessions",
-    "value": "7"
+    "value": 7
   },
   "maximum_kubernetes_jobs_timeout": {
     "title": "Maximum timeout for Kubernetes jobs",
-    "value": "500"
+    "value": 500
   },
   "kubernetes_min_user_uid": {
     "title": "Minimum allowed user runtime container UID for Kubernetes jobs",
@@ -61,7 +61,7 @@
   },
   "maximum_workspace_retention_period": {
     "title": "Maximum retention period in days for workspace files",
-    "value": "250"
+    "value": 250
   },
   "workspaces_available": {
     "title": "List of available workspaces",
@@ -69,7 +69,7 @@
   },
   "interactive_sessions_custom_image_allowed": {
     "title": "Users can set custom interactive session images",
-    "value": "False"
+    "value": false
   },
   "interactive_session_recommended_jupyter_images": {
     "title": "Recommended jupyter images for interactive sessions",
@@ -105,7 +105,7 @@
   },
   "dask_enabled": {
     "title": "Dask workflows allowed in the cluster",
-    "value": "False"
+    "value": false
   },
   "vetted_container_images_allowlist": {
     "title": "List of vetted container images allowed in user workflows",

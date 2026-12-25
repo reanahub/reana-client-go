@@ -1,4 +1,8 @@
 {
+  "gitlab_host": {
+    "title": "GitLab host",
+    "value": null
+  },
   "kubernetes_max_memory_limit": {
     "title": "Maximum allowed memory limit for Kubernetes jobs"
   },

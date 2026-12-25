@@ -2768,7 +2768,7 @@ type InfoOKBodyDaskAutoscalerEnabled struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value bool `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body dask autoscaler enabled
@@ -2809,7 +2809,7 @@ type InfoOKBodyDaskClusterDefaultNumberOfWorkers struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body dask cluster default number of workers
@@ -2891,7 +2891,7 @@ type InfoOKBodyDaskClusterDefaultSingleWorkerThreads struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body dask cluster default single worker threads
@@ -2973,7 +2973,7 @@ type InfoOKBodyDaskClusterMaxNumberOfWorkers struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body dask cluster max number of workers
@@ -3055,7 +3055,7 @@ type InfoOKBodyDaskClusterMaxSingleWorkerThreads struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body dask cluster max single worker threads
@@ -3096,7 +3096,7 @@ type InfoOKBodyDaskEnabled struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value bool `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body dask enabled
@@ -3219,7 +3219,7 @@ type InfoOKBodyDefaultKubernetesJobsTimeout struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value *int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body default kubernetes jobs timeout
@@ -3383,7 +3383,7 @@ type InfoOKBodyGitlabHost struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value *string `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body gitlab host
@@ -3465,7 +3465,7 @@ type InfoOKBodyInteractiveSessionsCustomImageAllowed struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value bool `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body interactive sessions custom image allowed
@@ -3711,7 +3711,7 @@ type InfoOKBodyMaximumInteractiveSessionInactivityPeriod struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value *string `json:"value,omitempty"`
+	Value *int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body maximum interactive session inactivity period
@@ -3752,7 +3752,7 @@ type InfoOKBodyMaximumKubernetesJobsTimeout struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value string `json:"value,omitempty"`
+	Value *int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body maximum kubernetes jobs timeout
@@ -3793,7 +3793,7 @@ type InfoOKBodyMaximumWorkspaceRetentionPeriod struct {
 	Title string `json:"title,omitempty"`
 
 	// value
-	Value *string `json:"value,omitempty"`
+	Value *int64 `json:"value,omitempty"`
 }
 
 // Validate validates this info o k body maximum workspace retention period

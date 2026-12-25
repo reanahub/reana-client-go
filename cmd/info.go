@@ -121,32 +121,32 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 			displayInfoStringItem(cmd, p.CwlEngineVersion.Title, &p.CwlEngineVersion.Value)
 		}
 		if p.DaskEnabled != nil {
-			displayInfoStringItem(cmd, p.DaskEnabled.Title, &p.DaskEnabled.Value)
+			displayInfoBoolItem(cmd, p.DaskEnabled.Title, p.DaskEnabled.Value)
 		}
-		if p.DaskEnabled != nil && strings.ToLower(p.DaskEnabled.Value) == "true" {
+		if p.DaskEnabled != nil && p.DaskEnabled.Value {
 			if p.DaskAutoscalerEnabled != nil {
-				displayInfoStringItem(cmd, p.DaskAutoscalerEnabled.Title, &p.DaskAutoscalerEnabled.Value)
+				displayInfoBoolItem(cmd, p.DaskAutoscalerEnabled.Title, p.DaskAutoscalerEnabled.Value)
 			}
 			if p.DaskClusterDefaultNumberOfWorkers != nil {
-				displayInfoStringItem(cmd, p.DaskClusterDefaultNumberOfWorkers.Title, &p.DaskClusterDefaultNumberOfWorkers.Value)
+				displayInfoIntItem(cmd, p.DaskClusterDefaultNumberOfWorkers.Title, &p.DaskClusterDefaultNumberOfWorkers.Value)
 			}
 			if p.DaskClusterDefaultSingleWorkerMemory != nil {
 				displayInfoStringItem(cmd, p.DaskClusterDefaultSingleWorkerMemory.Title, &p.DaskClusterDefaultSingleWorkerMemory.Value)
 			}
 			if p.DaskClusterDefaultSingleWorkerThreads != nil {
-				displayInfoStringItem(cmd, p.DaskClusterDefaultSingleWorkerThreads.Title, &p.DaskClusterDefaultSingleWorkerThreads.Value)
+				displayInfoIntItem(cmd, p.DaskClusterDefaultSingleWorkerThreads.Title, &p.DaskClusterDefaultSingleWorkerThreads.Value)
 			}
 			if p.DaskClusterMaxMemoryLimit != nil {
 				displayInfoStringItem(cmd, p.DaskClusterMaxMemoryLimit.Title, &p.DaskClusterMaxMemoryLimit.Value)
 			}
 			if p.DaskClusterMaxNumberOfWorkers != nil {
-				displayInfoStringItem(cmd, p.DaskClusterMaxNumberOfWorkers.Title, &p.DaskClusterMaxNumberOfWorkers.Value)
+				displayInfoIntItem(cmd, p.DaskClusterMaxNumberOfWorkers.Title, &p.DaskClusterMaxNumberOfWorkers.Value)
 			}
 			if p.DaskClusterMaxSingleWorkerMemory != nil {
 				displayInfoStringItem(cmd, p.DaskClusterMaxSingleWorkerMemory.Title, &p.DaskClusterMaxSingleWorkerMemory.Value)
 			}
 			if p.DaskClusterMaxSingleWorkerThreads != nil {
-				displayInfoStringItem(cmd, p.DaskClusterMaxSingleWorkerThreads.Title, &p.DaskClusterMaxSingleWorkerThreads.Value)
+				displayInfoIntItem(cmd, p.DaskClusterMaxSingleWorkerThreads.Title, &p.DaskClusterMaxSingleWorkerThreads.Value)
 			}
 		}
 		if p.DefaultKubernetesCPULimit != nil {
@@ -156,7 +156,7 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 			displayInfoStringItem(cmd, p.DefaultKubernetesCPURequest.Title, p.DefaultKubernetesCPURequest.Value)
 		}
 		if p.DefaultKubernetesJobsTimeout != nil {
-			displayInfoStringItem(cmd, p.DefaultKubernetesJobsTimeout.Title, &p.DefaultKubernetesJobsTimeout.Value)
+			displayInfoIntItem(cmd, p.DefaultKubernetesJobsTimeout.Title, p.DefaultKubernetesJobsTimeout.Value)
 		}
 		if p.DefaultKubernetesMemoryLimit != nil {
 			displayInfoStringItem(cmd, p.DefaultKubernetesMemoryLimit.Title, p.DefaultKubernetesMemoryLimit.Value)
@@ -168,13 +168,13 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 			displayInfoStringItem(cmd, p.DefaultWorkspace.Title, &p.DefaultWorkspace.Value)
 		}
 		if p.GitlabHost != nil {
-			displayInfoStringItem(cmd, p.GitlabHost.Title, &p.GitlabHost.Value)
+			displayInfoStringItem(cmd, p.GitlabHost.Title, p.GitlabHost.Value)
 		}
 		if p.InteractiveSessionRecommendedJupyterImages != nil {
 			displayInfoSliceItem(cmd, p.InteractiveSessionRecommendedJupyterImages.Title, p.InteractiveSessionRecommendedJupyterImages.Value)
 		}
 		if p.InteractiveSessionsCustomImageAllowed != nil {
-			displayInfoStringItem(cmd, p.InteractiveSessionsCustomImageAllowed.Title, &p.InteractiveSessionsCustomImageAllowed.Value)
+			displayInfoBoolItem(cmd, p.InteractiveSessionsCustomImageAllowed.Title, p.InteractiveSessionsCustomImageAllowed.Value)
 		}
 		if p.KubernetesMaxCPULimit != nil {
 			displayInfoStringItem(cmd, p.KubernetesMaxCPULimit.Title, p.KubernetesMaxCPULimit.Value)
@@ -189,20 +189,16 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 			displayInfoStringItem(cmd, p.KubernetesMaxMemoryRequest.Title, p.KubernetesMaxMemoryRequest.Value)
 		}
 		if p.KubernetesMinUserUID != nil {
-			cmd.Printf(
-				"%s: %d\n",
-				p.KubernetesMinUserUID.Title,
-				p.KubernetesMinUserUID.Value,
-			)
+			displayInfoIntItem(cmd, p.KubernetesMinUserUID.Title, &p.KubernetesMinUserUID.Value)
 		}
 		if p.MaximumInteractiveSessionInactivityPeriod != nil {
-			displayInfoStringItem(cmd, p.MaximumInteractiveSessionInactivityPeriod.Title, p.MaximumInteractiveSessionInactivityPeriod.Value)
+			displayInfoIntItem(cmd, p.MaximumInteractiveSessionInactivityPeriod.Title, p.MaximumInteractiveSessionInactivityPeriod.Value)
 		}
 		if p.MaximumKubernetesJobsTimeout != nil {
-			displayInfoStringItem(cmd, p.MaximumKubernetesJobsTimeout.Title, &p.MaximumKubernetesJobsTimeout.Value)
+			displayInfoIntItem(cmd, p.MaximumKubernetesJobsTimeout.Title, p.MaximumKubernetesJobsTimeout.Value)
 		}
 		if p.MaximumWorkspaceRetentionPeriod != nil {
-			displayInfoStringItem(cmd, p.MaximumWorkspaceRetentionPeriod.Title, p.MaximumWorkspaceRetentionPeriod.Value)
+			displayInfoIntItem(cmd, p.MaximumWorkspaceRetentionPeriod.Title, p.MaximumWorkspaceRetentionPeriod.Value)
 		}
 		if p.SnakemakeEngineVersion != nil {
 			displayInfoStringItem(cmd, p.SnakemakeEngineVersion.Title, &p.SnakemakeEngineVersion.Value)
@@ -214,11 +210,7 @@ func (o *infoOptions) run(cmd *cobra.Command) error {
 			displayInfoSliceItem(cmd, p.VettedContainerImagesAllowlist.Title, p.VettedContainerImagesAllowlist.Value)
 		}
 		if p.VettedContainerImagesEnabled != nil {
-			value := "False"
-			if p.VettedContainerImagesEnabled.Value {
-				value = "True"
-			}
-			cmd.Printf("%s: %s\n", p.VettedContainerImagesEnabled.Title, value)
+			displayInfoBoolItem(cmd, p.VettedContainerImagesEnabled.Title, p.VettedContainerImagesEnabled.Value)
 		}
 		if p.WorkspacesAvailable != nil {
 			displayInfoSliceItem(cmd, p.WorkspacesAvailable.Title, p.WorkspacesAvailable.Value)
@@ -286,6 +278,25 @@ func displayInfoStringItem(cmd *cobra.Command, title string, valuePtr *string) {
 		value = *valuePtr
 	}
 	cmd.Printf("%s: %s\n", title, value)
+}
+
+// displayInfoBoolItem displays a boolean as "True" or "False", as the Python
+// client does.
+func displayInfoBoolItem(cmd *cobra.Command, title string, value bool) {
+	text := "False"
+	if value {
+		text = "True"
+	}
+	cmd.Printf("%s: %s\n", title, text)
+}
+
+// displayInfoIntItem displays an integer, or "None" when it is not set.
+func displayInfoIntItem(cmd *cobra.Command, title string, valuePtr *int64) {
+	if valuePtr == nil {
+		cmd.Printf("%s: None\n", title)
+		return
+	}
+	cmd.Printf("%s: %d\n", title, *valuePtr)
 }
 
 func displayInfoSliceItem(cmd *cobra.Command, title string, value []string) {
