@@ -31,6 +31,7 @@ type Credentials struct {
 	AuthorizationEndpoint       string `json:"authorization_endpoint,omitempty"`
 	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint,omitempty"`
 	RevocationEndpoint          string `json:"revocation_endpoint,omitempty"`
+	RequestedAudience           string `json:"requested_audience,omitempty"`
 	AccessToken                 string `json:"access_token,omitempty"`
 	AccessTokenExpiresAt        string `json:"access_token_expires_at,omitempty"`
 	RefreshToken                string `json:"refresh_token,omitempty"`
