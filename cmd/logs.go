@@ -433,6 +433,19 @@ func parseLogsFilters(filterInput []string) (filterer.Filters, error) {
 		return filters, err
 	}
 
+	// Compute backend names are case-insensitive, as in the Python client,
+	// so that the names shown in the logs (e.g. "Kubernetes") are accepted.
+	computeBackend, err := filters.GetSingle("compute_backend")
+	if err != nil {
+		return filters, err
+	}
+	if computeBackend != "" {
+		err = filters.AddFilter("compute_backend=" + strings.ToLower(computeBackend))
+		if err != nil {
+			return filters, err
+		}
+	}
+
 	err = filters.ValidateValues(
 		"compute_backend",
 		config.ReanaComputeBackendKeys,

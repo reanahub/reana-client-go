@@ -124,6 +124,22 @@ func TestLogs(t *testing.T) {
 			expected: []string{"Step: job1"},
 			unwanted: []string{"Step: job2"},
 		},
+		"with mixed-case compute backend filter": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(logsPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "logs_complete.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--filter",
+				"compute_backend=Kubernetes",
+			},
+			expected: []string{"Step: job1"},
+			unwanted: []string{"Step: job2"},
+		},
 		"missing step names": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(logsPathTemplate, workflowName): {
@@ -366,6 +382,12 @@ func TestParseLogsFilters(t *testing.T) {
 		"invalid compute backend filter": {
 			filterInput: []string{"compute_backend=invalid"},
 			wantError:   true,
+		},
+		"mixed-case compute backend filter": {
+			filterInput: []string{"compute_backend=Kubernetes"},
+		},
+		"upper-case compute backend filter": {
+			filterInput: []string{"compute_backend=SLURM"},
 		},
 	}
 
