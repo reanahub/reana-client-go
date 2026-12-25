@@ -89,11 +89,23 @@ type Metadata struct {
 	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
 	RevocationEndpoint          string `json:"revocation_endpoint"`
 	CLIClientID                 string `json:"reana_cli_client_id"`
+	RequestedAudience           string `json:"reana_requested_audience,omitempty"`
 	// CLILoopbackPort is the optional login callback port fixed by the
 	// deployment. It is kept raw and validated only when browser login
 	// selects it, so malformed metadata cannot break device login or a
 	// valid --callback-port override.
 	CLILoopbackPort json.RawMessage `json:"reana_cli_loopback_port,omitempty"`
+}
+
+// withRequestedAudience adds the optional deployment-selected audience.
+// Empty values keep existing endpoint queries and form fields unchanged.
+func (metadata Metadata) withRequestedAudience(
+	parameters url.Values,
+) url.Values {
+	if metadata.RequestedAudience != "" {
+		parameters.Set("audience", metadata.RequestedAudience)
+	}
+	return parameters
 }
 
 type tokenResponse struct {
@@ -562,6 +574,7 @@ func credentialsFromToken(
 		AuthorizationEndpoint:       metadata.AuthorizationEndpoint,
 		DeviceAuthorizationEndpoint: metadata.DeviceAuthorizationEndpoint,
 		RevocationEndpoint:          metadata.RevocationEndpoint,
+		RequestedAudience:           metadata.RequestedAudience,
 		AccessToken:                 tokens.AccessToken,
 		AccessTokenExpiresAt:        accessTokenExpiresAt,
 		RefreshToken:                tokens.RefreshToken,
@@ -581,6 +594,7 @@ func refreshTokenRecoveryCredentials(
 		AuthorizationEndpoint:       metadata.AuthorizationEndpoint,
 		DeviceAuthorizationEndpoint: metadata.DeviceAuthorizationEndpoint,
 		RevocationEndpoint:          metadata.RevocationEndpoint,
+		RequestedAudience:           metadata.RequestedAudience,
 		RefreshToken:                refreshToken,
 	}
 }
@@ -593,6 +607,7 @@ func metadataFromCredentials(credentials Credentials) Metadata {
 		AuthorizationEndpoint:       credentials.AuthorizationEndpoint,
 		DeviceAuthorizationEndpoint: credentials.DeviceAuthorizationEndpoint,
 		RevocationEndpoint:          credentials.RevocationEndpoint,
+		RequestedAudience:           credentials.RequestedAudience,
 	}
 }
 
@@ -661,12 +676,12 @@ func (m *Manager) LoginDevice(
 		normalized,
 		metadata.DeviceAuthorizationEndpoint,
 		"device authorization",
-		url.Values{
+		metadata.withRequestedAudience(url.Values{
 			"client_id":             {metadata.CLIClientID},
 			"scope":                 {defaultScopes},
 			"code_challenge":        {pkce.Challenge},
 			"code_challenge_method": {"S256"},
-		},
+		}),
 		&prompt,
 	)
 	if err != nil {
@@ -737,14 +752,14 @@ func (m *Manager) LoginDevice(
 			normalized,
 			metadata.TokenEndpoint,
 			"device token polling",
-			url.Values{
+			metadata.withRequestedAudience(url.Values{
 				"grant_type": {
 					"urn:ietf:params:oauth:grant-type:device_code",
 				},
 				"device_code":   {prompt.DeviceCode},
 				"client_id":     {metadata.CLIClientID},
 				"code_verifier": {pkce.Verifier},
-			},
+			}),
 			&tokens,
 		)
 		if err != nil {
@@ -966,6 +981,7 @@ func (m *Manager) LoginBrowser(
 	query.Set("state", state)
 	query.Set("code_challenge", pkce.Challenge)
 	query.Set("code_challenge_method", "S256")
+	query = metadata.withRequestedAudience(query)
 	authorizationURL.RawQuery = query.Encode()
 	display(authorizationURL.String())
 	_ = open(authorizationURL.String())
@@ -999,13 +1015,13 @@ func (m *Manager) LoginBrowser(
 		normalized,
 		metadata.TokenEndpoint,
 		"authorization code exchange",
-		url.Values{
+		metadata.withRequestedAudience(url.Values{
 			"grant_type":    {"authorization_code"},
 			"client_id":     {metadata.CLIClientID},
 			"code":          {result.Code},
 			"redirect_uri":  {redirectURI},
 			"code_verifier": {pkce.Verifier},
-		},
+		}),
 		&tokens,
 	)
 	if err != nil {
@@ -1155,11 +1171,11 @@ func (m *Manager) Refresh(
 		normalized,
 		metadata.TokenEndpoint,
 		"token refresh",
-		url.Values{
+		metadata.withRequestedAudience(url.Values{
 			"grant_type":    {"refresh_token"},
 			"client_id":     {credentials.ClientID},
 			"refresh_token": {refreshToken},
-		},
+		}),
 		&tokens,
 	)
 	if err != nil {

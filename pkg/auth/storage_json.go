@@ -118,6 +118,7 @@ func mergeRecovery(recovery, previous Credentials) Credentials {
 	merged.AuthorizationEndpoint = recovery.AuthorizationEndpoint
 	merged.DeviceAuthorizationEndpoint = recovery.DeviceAuthorizationEndpoint
 	merged.RevocationEndpoint = recovery.RevocationEndpoint
+	merged.RequestedAudience = recovery.RequestedAudience
 	merged.RefreshToken = recovery.RefreshToken
 	merged.RefreshTokenExpiresAt = ""
 	return merged

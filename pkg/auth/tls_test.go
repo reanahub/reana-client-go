@@ -215,6 +215,18 @@ func TestManagerScopesTLSVerification(t *testing.T) {
 }
 
 func TestBundledIssuerLoginRefreshAndLogout(t *testing.T) {
+	for _, audience := range []string{"", "reana"} {
+		t.Run("audience="+audience, func(t *testing.T) {
+			testBundledIssuerLoginRefreshAndLogout(t, audience)
+		})
+	}
+}
+
+func testBundledIssuerLoginRefreshAndLogout(
+	t *testing.T,
+	requestedAudience string,
+) {
+	t.Helper()
 	var mutex sync.Mutex
 	var metadata Metadata
 	var grants []string
@@ -236,6 +248,24 @@ func TestBundledIssuerLoginRefreshAndLogout(t *testing.T) {
 			mutex.Lock()
 			defer mutex.Unlock()
 			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodPost {
+				if err := r.ParseForm(); err != nil {
+					t.Error(err)
+				}
+				want := requestedAudience
+				if r.URL.Path == "/keycloak/revoke" {
+					want = ""
+				}
+				if r.PostForm.Get("audience") != want ||
+					(want == "" && r.PostForm.Has("audience")) {
+					t.Errorf(
+						"%s audience = %v, want %q",
+						r.URL.Path,
+						r.PostForm["audience"],
+						want,
+					)
+				}
+			}
 			switch r.URL.Path {
 			case discoveryPath:
 				_ = json.NewEncoder(w).Encode(metadata)
@@ -271,6 +301,7 @@ func TestBundledIssuerLoginRefreshAndLogout(t *testing.T) {
 		DeviceAuthorizationEndpoint: server.URL + "/keycloak/device",
 		RevocationEndpoint:          server.URL + "/keycloak/revoke",
 		CLIClientID:                 "reana-client",
+		RequestedAudience:           requestedAudience,
 	}
 	mutex.Unlock()
 	t.Setenv(caCertsEnv, "")
@@ -303,6 +334,14 @@ func TestBundledIssuerLoginRefreshAndLogout(t *testing.T) {
 				return err
 			}
 			query := parsed.Query()
+			if query.Get("audience") != requestedAudience ||
+				(requestedAudience == "" && query.Has("audience")) {
+				t.Errorf(
+					"browser audience = %v, want %q",
+					query["audience"],
+					requestedAudience,
+				)
+			}
 			callback := query.Get("redirect_uri") + "?" + url.Values{
 				"code": {"code"}, "state": {query.Get("state")},
 			}.Encode()
@@ -334,6 +373,13 @@ func TestBundledIssuerLoginRefreshAndLogout(t *testing.T) {
 	}
 	if warning := manager.revokeBestEffort(ctx, server.URL, metadata, "discarded"); warning != "" {
 		t.Fatal(warning)
+	}
+	if credentials.RequestedAudience != requestedAudience {
+		t.Fatalf(
+			"saved audience = %q, want %q",
+			credentials.RequestedAudience,
+			requestedAudience,
+		)
 	}
 	want := "authorization_code,refresh_token,urn:ietf:params:oauth:grant-type:device_code"
 	mutex.Lock()
