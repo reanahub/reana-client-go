@@ -41,10 +41,11 @@ type shareRemoveOptions struct {
 	jsonOutput bool
 }
 
+// shareRemoveResult lists its fields alphabetically, as in other JSON output.
 type shareRemoveResult struct {
-	Workflow     string   `json:"workflow"`
-	UnsharedWith []string `json:"unshared_with"`
 	Errors       []string `json:"errors"`
+	UnsharedWith []string `json:"unshared_with"`
+	Workflow     string   `json:"workflow"`
 }
 
 // newShareRemoveCmd creates a command to unshare a workflow.

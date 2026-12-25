@@ -39,12 +39,14 @@ func TestShareRemove(t *testing.T) {
 			args: []string{
 				"-w", workflowName, "--user", "bob@cern.ch", "--json",
 			},
-			expected: []string{
-				`"workflow": "my_workflow"`,
-				`"unshared_with": [`,
-				`"bob@cern.ch"`,
-				`"errors": []`,
-			},
+			expectedStdout: []string{`{
+  "errors": [],
+  "unshared_with": [
+    "bob@cern.ch"
+  ],
+  "workflow": "my_workflow"
+}
+`},
 			unwanted: []string{"is no longer shared with"},
 		},
 		"missing user": {

@@ -48,10 +48,11 @@ type shareAddOptions struct {
 	jsonOutput bool
 }
 
+// shareAddResult lists its fields alphabetically, as in other JSON output.
 type shareAddResult struct {
-	Workflow   string   `json:"workflow"`
-	SharedWith []string `json:"shared_with"`
 	Errors     []string `json:"errors"`
+	SharedWith []string `json:"shared_with"`
+	Workflow   string   `json:"workflow"`
 }
 
 // newShareAddCmd creates a command to share a workflow with other users.

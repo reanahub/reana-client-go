@@ -120,16 +120,14 @@ func DisplayTable[T any](header []string, rows [][]T, out io.Writer) {
 
 // DisplayJsonOutput displays the given output in a JSON format. The output should be compatible with json.Marshal.
 // Instead of writing to stdout, it uses the provided io.Writer.
+// The JSON is indented by two spaces, and characters such as "&" and "<" are
+// kept as they are. Map keys are sorted alphabetically by encoding/json.
 func DisplayJsonOutput(output any, out io.Writer) error {
-	byteArray, err := json.MarshalIndent(output, "", "  ")
-
-	if err != nil {
-		return fmt.Errorf("failed to display json output:\n%v", err)
-	}
-
-	_, err = fmt.Fprintln(out, string(byteArray))
-	if err != nil {
-		return err
+	encoder := json.NewEncoder(out)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(output); err != nil {
+		return fmt.Errorf("failed to display json output:\n%w", err)
 	}
 	return nil
 }

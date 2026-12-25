@@ -126,6 +126,42 @@ func TestDisplayJsonOutput(t *testing.T) {
 				"key2": true,
 			}, expected: "{\n  \"key\": 1,\n  \"key2\": true\n}\n",
 		},
+		// The same output as in the tests of the Python client.
+		"characters kept as they are": {
+			arg: []map[string]string{{
+				"status": "finished",
+				"cmd":    "mkdir x && cat <in >out",
+				"name":   "café",
+			}},
+			expected: `[
+  {
+    "cmd": "mkdir x && cat <in >out",
+    "name": "café",
+    "status": "finished"
+  }
+]
+`,
+		},
+		"nested keys sorted": {
+			arg: map[string]any{
+				"job_logs": map[string]any{
+					"b": map[string]any{"z": 1, "a": nil},
+					"a": map[string]any{},
+				},
+				"engine": "",
+			},
+			expected: `{
+  "engine": "",
+  "job_logs": {
+    "a": {},
+    "b": {
+      "a": null,
+      "z": 1
+    }
+  }
+}
+`,
+		},
 	}
 
 	for name, test := range tests {
