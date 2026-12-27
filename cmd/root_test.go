@@ -965,6 +965,8 @@ func TestExitCodeTellsUsageErrorsApart(t *testing.T) {
 			{"server-add", "a.example", "--tls-verify", "--no-tls-verify"},
 			{"ls", "-w", "x", "--json", "--url"},
 			{"logs", "-w", "x", "--json", "--follow"},
+			{"logs", "-w", "x", "--follow", "--page", "1"},
+			{"logs", "-w", "x", "--follow", "--size", "5"},
 			{"list", "--shared-by", "a@b.c", "--shared-with", "d@e.f"},
 			{"validate", "--pull"},
 			{"secrets-add", "--env", "NOVALUE"},

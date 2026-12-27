@@ -244,3 +244,39 @@ func TestDecodeJSONObject(t *testing.T) {
 		}
 	}
 }
+
+func TestIsEmptyJSON(t *testing.T) {
+	for data, want := range map[string]bool{
+		"":                     true,
+		"null":                 true,
+		" {} ":                 true,
+		"[]":                   true,
+		`""`:                   true,
+		"false":                true,
+		"0":                    true,
+		"0.0":                  true,
+		`{"dag": {}}`:          false,
+		"[null]":               false,
+		`"text"`:               false,
+		"true":                 false,
+		"12345678901234567890": false,
+		"not JSON":             false,
+	} {
+		if got := IsEmptyJSON([]byte(data)); got != want {
+			t.Errorf("IsEmptyJSON(%q) = %v, want %v", data, got, want)
+		}
+	}
+}
+
+func TestUnescapeJSONStrings(t *testing.T) {
+	for data, want := range map[string]string{
+		`{"site":"Gen\u00e8ve","b":2}`:             `{"site":"Genève","b":2}`,
+		`["a\\b", "q\"uote", "tab\t", "<&>"]`:      `["a\\b", "q\"uote", "tab\t", "<&>"]`,
+		`{"n": 12345678901234567890, "\u00e9": 1}`: `{"n": 12345678901234567890, "é": 1}`,
+		`"\ud83d\ude00"`:                           `"😀"`,
+	} {
+		if got := string(UnescapeJSONStrings([]byte(data))); got != want {
+			t.Errorf("UnescapeJSONStrings(%q) = %q, want %q", data, got, want)
+		}
+	}
+}

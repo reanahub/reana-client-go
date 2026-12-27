@@ -11,10 +11,13 @@ import (
 	stderrors "errors"
 	"fmt"
 	"io"
+	"strconv"
 
+	"github.com/go-openapi/errors"
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag"
+	"github.com/go-openapi/validate"
 )
 
 // GetWorkflowLogsReader is a Reader for the GetWorkflowLogs structure.
@@ -80,7 +83,7 @@ func NewGetWorkflowLogsOK() *GetWorkflowLogsOK {
 /*
 GetWorkflowLogsOK describes a response with status code 200, with default header values.
 
-Request succeeded. Info about a workflow, including the status is returned.
+Request succeeded. The logs of the workflow, its jobs and its services are returned. Only the jobs are paginated.
 */
 type GetWorkflowLogsOK struct {
 	Payload *GetWorkflowLogsOKBody
@@ -692,29 +695,234 @@ swagger:model GetWorkflowLogsOKBody
 */
 type GetWorkflowLogsOKBody struct {
 
+	// has next
+	// Required: true
+	HasNext *bool `json:"has_next"`
+
+	// has prev
+	// Required: true
+	HasPrev *bool `json:"has_prev"`
+
 	// live logs enabled
-	LiveLogsEnabled bool `json:"live_logs_enabled,omitempty"`
+	// Required: true
+	LiveLogsEnabled *bool `json:"live_logs_enabled"`
 
 	// logs
-	Logs string `json:"logs,omitempty"`
+	// Required: true
+	Logs *GetWorkflowLogsOKBodyLogs `json:"logs"`
+
+	// Page of jobs returned, 1 when not paginated.
+	// Required: true
+	Page *int64 `json:"page"`
+
+	// Number of jobs per page, or null when not paginated.
+	// Required: true
+	Size *int64 `json:"size"`
+
+	// Number of jobs matching the request, before pagination.
+	// Required: true
+	Total *int64 `json:"total"`
 
 	// user
-	User string `json:"user,omitempty"`
+	// Required: true
+	User *string `json:"user"`
 
 	// workflow id
-	WorkflowID string `json:"workflow_id,omitempty"`
+	// Required: true
+	WorkflowID *string `json:"workflow_id"`
 
 	// workflow name
-	WorkflowName string `json:"workflow_name,omitempty"`
+	// Required: true
+	WorkflowName *string `json:"workflow_name"`
 }
 
 // Validate validates this get workflow logs o k body
 func (o *GetWorkflowLogsOKBody) Validate(formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.validateHasNext(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateHasPrev(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateLiveLogsEnabled(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateLogs(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validatePage(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateSize(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateTotal(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateUser(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateWorkflowID(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateWorkflowName(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
 	return nil
 }
 
-// ContextValidate validates this get workflow logs o k body based on context it is used
+func (o *GetWorkflowLogsOKBody) validateHasNext(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"has_next", "body", o.HasNext); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateHasPrev(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"has_prev", "body", o.HasPrev); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateLiveLogsEnabled(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"live_logs_enabled", "body", o.LiveLogsEnabled); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateLogs(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"logs", "body", o.Logs); err != nil {
+		return err
+	}
+
+	if o.Logs != nil {
+		if err := o.Logs.Validate(formats); err != nil {
+			ve := new(errors.Validation)
+			if stderrors.As(err, &ve) {
+				return ve.ValidateName("getWorkflowLogsOK" + "." + "logs")
+			}
+			ce := new(errors.CompositeError)
+			if stderrors.As(err, &ce) {
+				return ce.ValidateName("getWorkflowLogsOK" + "." + "logs")
+			}
+
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validatePage(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"page", "body", o.Page); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateSize(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"size", "body", o.Size); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateTotal(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"total", "body", o.Total); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateUser(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"user", "body", o.User); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateWorkflowID(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"workflow_id", "body", o.WorkflowID); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) validateWorkflowName(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"workflow_name", "body", o.WorkflowName); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// ContextValidate validate this get workflow logs o k body based on the context it is used
 func (o *GetWorkflowLogsOKBody) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.contextValidateLogs(ctx, formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBody) contextValidateLogs(ctx context.Context, formats strfmt.Registry) error {
+
+	if o.Logs != nil {
+
+		if err := o.Logs.ContextValidate(ctx, formats); err != nil {
+			ve := new(errors.Validation)
+			if stderrors.As(err, &ve) {
+				return ve.ValidateName("getWorkflowLogsOK" + "." + "logs")
+			}
+			ce := new(errors.CompositeError)
+			if stderrors.As(err, &ce) {
+				return ce.ValidateName("getWorkflowLogsOK" + "." + "logs")
+			}
+
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -729,6 +937,555 @@ func (o *GetWorkflowLogsOKBody) MarshalBinary() ([]byte, error) {
 // UnmarshalBinary interface implementation
 func (o *GetWorkflowLogsOKBody) UnmarshalBinary(b []byte) error {
 	var res GetWorkflowLogsOKBody
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
+	return nil
+}
+
+/*
+GetWorkflowLogsOKBodyLogs get workflow logs o k body logs
+swagger:model GetWorkflowLogsOKBodyLogs
+*/
+type GetWorkflowLogsOKBodyLogs struct {
+
+	// Information specific to the workflow engine, or null.
+	// Required: true
+	EngineSpecific any `json:"engine_specific"`
+
+	// Jobs ordered by creation time, with the job UUID breaking ties.
+	// Required: true
+	JobLogs []*GetWorkflowLogsOKBodyLogsJobLogsItems0 `json:"job_logs"`
+
+	// Logs of the services of the workflow, keyed by service name, scheduler logs first.
+	// Required: true
+	ServiceLogs map[string][]GetWorkflowLogsOKBodyLogsServiceLogsItems0 `json:"service_logs"`
+
+	// Logs of the workflow engine, or null when filtering by steps.
+	// Required: true
+	WorkflowLogs *string `json:"workflow_logs"`
+}
+
+// Validate validates this get workflow logs o k body logs
+func (o *GetWorkflowLogsOKBodyLogs) Validate(formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.validateEngineSpecific(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateJobLogs(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateServiceLogs(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateWorkflowLogs(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogs) validateEngineSpecific(formats strfmt.Registry) error {
+
+	if o.EngineSpecific == nil {
+		return errors.Required("getWorkflowLogsOK"+"."+"logs"+"."+"engine_specific", "body", nil)
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogs) validateJobLogs(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"logs"+"."+"job_logs", "body", o.JobLogs); err != nil {
+		return err
+	}
+
+	for i := 0; i < len(o.JobLogs); i++ {
+		if swag.IsZero(o.JobLogs[i]) { // not required
+			continue
+		}
+
+		if o.JobLogs[i] != nil {
+			if err := o.JobLogs[i].Validate(formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "job_logs" + "." + strconv.Itoa(i))
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "job_logs" + "." + strconv.Itoa(i))
+				}
+
+				return err
+			}
+		}
+
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogs) validateServiceLogs(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"logs"+"."+"service_logs", "body", o.ServiceLogs); err != nil {
+		return err
+	}
+
+	for k := range o.ServiceLogs {
+
+		if err := validate.Required("getWorkflowLogsOK"+"."+"logs"+"."+"service_logs"+"."+k, "body", o.ServiceLogs[k]); err != nil {
+			return err
+		}
+
+		for i := 0; i < len(o.ServiceLogs[k]); i++ {
+
+			if err := o.ServiceLogs[k][i].Validate(formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "service_logs" + "." + k + "." + strconv.Itoa(i))
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "service_logs" + "." + k + "." + strconv.Itoa(i))
+				}
+
+				return err
+			}
+
+		}
+
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogs) validateWorkflowLogs(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"logs"+"."+"workflow_logs", "body", o.WorkflowLogs); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// ContextValidate validate this get workflow logs o k body logs based on the context it is used
+func (o *GetWorkflowLogsOKBodyLogs) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.contextValidateJobLogs(ctx, formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.contextValidateServiceLogs(ctx, formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogs) contextValidateJobLogs(ctx context.Context, formats strfmt.Registry) error {
+
+	for i := 0; i < len(o.JobLogs); i++ {
+
+		if o.JobLogs[i] != nil {
+
+			if swag.IsZero(o.JobLogs[i]) { // not required
+				return nil
+			}
+
+			if err := o.JobLogs[i].ContextValidate(ctx, formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "job_logs" + "." + strconv.Itoa(i))
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "job_logs" + "." + strconv.Itoa(i))
+				}
+
+				return err
+			}
+		}
+
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogs) contextValidateServiceLogs(ctx context.Context, formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowLogsOK"+"."+"logs"+"."+"service_logs", "body", o.ServiceLogs); err != nil {
+		return err
+	}
+
+	for k := range o.ServiceLogs {
+
+		for i := 0; i < len(o.ServiceLogs[k]); i++ {
+
+			if swag.IsZero(o.ServiceLogs[k][i]) { // not required
+				return nil
+			}
+
+			if err := o.ServiceLogs[k][i].ContextValidate(ctx, formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "service_logs" + "." + k + "." + strconv.Itoa(i))
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("getWorkflowLogsOK" + "." + "logs" + "." + "service_logs" + "." + k + "." + strconv.Itoa(i))
+				}
+
+				return err
+			}
+
+		}
+
+	}
+
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *GetWorkflowLogsOKBodyLogs) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *GetWorkflowLogsOKBodyLogs) UnmarshalBinary(b []byte) error {
+	var res GetWorkflowLogsOKBodyLogs
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
+	return nil
+}
+
+/*
+GetWorkflowLogsOKBodyLogsJobLogsItems0 get workflow logs o k body logs job logs items0
+swagger:model GetWorkflowLogsOKBodyLogsJobLogsItems0
+*/
+type GetWorkflowLogsOKBodyLogsJobLogsItems0 struct {
+
+	// backend job id
+	// Required: true
+	BackendJobID *string `json:"backend_job_id"`
+
+	// cmd
+	// Required: true
+	Cmd *string `json:"cmd"`
+
+	// compute backend
+	// Required: true
+	ComputeBackend *string `json:"compute_backend"`
+
+	// docker img
+	// Required: true
+	DockerImg *string `json:"docker_img"`
+
+	// finished at
+	// Required: true
+	FinishedAt *string `json:"finished_at"`
+
+	// Job UUID.
+	// Required: true
+	ID *string `json:"id"`
+
+	// job name
+	// Required: true
+	JobName *string `json:"job_name"`
+
+	// Job logs, or null when no logs were recorded.
+	// Required: true
+	Logs *string `json:"logs"`
+
+	// started at
+	// Required: true
+	StartedAt *string `json:"started_at"`
+
+	// status
+	// Required: true
+	Status *string `json:"status"`
+}
+
+// Validate validates this get workflow logs o k body logs job logs items0
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) Validate(formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.validateBackendJobID(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateCmd(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateComputeBackend(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateDockerImg(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateFinishedAt(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateID(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateJobName(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateLogs(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateStartedAt(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateStatus(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateBackendJobID(formats strfmt.Registry) error {
+
+	if err := validate.Required("backend_job_id", "body", o.BackendJobID); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateCmd(formats strfmt.Registry) error {
+
+	if err := validate.Required("cmd", "body", o.Cmd); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateComputeBackend(formats strfmt.Registry) error {
+
+	if err := validate.Required("compute_backend", "body", o.ComputeBackend); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateDockerImg(formats strfmt.Registry) error {
+
+	if err := validate.Required("docker_img", "body", o.DockerImg); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateFinishedAt(formats strfmt.Registry) error {
+
+	if err := validate.Required("finished_at", "body", o.FinishedAt); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateID(formats strfmt.Registry) error {
+
+	if err := validate.Required("id", "body", o.ID); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateJobName(formats strfmt.Registry) error {
+
+	if err := validate.Required("job_name", "body", o.JobName); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateLogs(formats strfmt.Registry) error {
+
+	if err := validate.Required("logs", "body", o.Logs); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateStartedAt(formats strfmt.Registry) error {
+
+	if err := validate.Required("started_at", "body", o.StartedAt); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) validateStatus(formats strfmt.Registry) error {
+
+	if err := validate.Required("status", "body", o.Status); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// ContextValidate validates this get workflow logs o k body logs job logs items0 based on context it is used
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *GetWorkflowLogsOKBodyLogsJobLogsItems0) UnmarshalBinary(b []byte) error {
+	var res GetWorkflowLogsOKBodyLogsJobLogsItems0
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
+	return nil
+}
+
+/*
+GetWorkflowLogsOKBodyLogsServiceLogsItems0 get workflow logs o k body logs service logs items0
+swagger:model GetWorkflowLogsOKBodyLogsServiceLogsItems0
+*/
+type GetWorkflowLogsOKBodyLogsServiceLogsItems0 struct {
+
+	// component
+	// Required: true
+	Component *string `json:"component"`
+
+	// content
+	// Required: true
+	Content *string `json:"content"`
+
+	// pod
+	// Required: true
+	Pod *string `json:"pod"`
+
+	// pod uid
+	// Required: true
+	PodUID *string `json:"pod_uid"`
+}
+
+// Validate validates this get workflow logs o k body logs service logs items0
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) Validate(formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.validateComponent(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateContent(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validatePod(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validatePodUID(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) validateComponent(formats strfmt.Registry) error {
+
+	if err := validate.Required("component", "body", o.Component); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) validateContent(formats strfmt.Registry) error {
+
+	if err := validate.Required("content", "body", o.Content); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) validatePod(formats strfmt.Registry) error {
+
+	if err := validate.Required("pod", "body", o.Pod); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) validatePodUID(formats strfmt.Registry) error {
+
+	if err := validate.Required("pod_uid", "body", o.PodUID); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// ContextValidate validates this get workflow logs o k body logs service logs items0 based on context it is used
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *GetWorkflowLogsOKBodyLogsServiceLogsItems0) UnmarshalBinary(b []byte) error {
+	var res GetWorkflowLogsOKBodyLogsServiceLogsItems0
 	if err := swag.ReadJSON(b, &res); err != nil {
 		return err
 	}

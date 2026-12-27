@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -121,7 +120,20 @@ func TestAPIFetcherMapsWorkflowResponses(t *testing.T) {
 					t.Errorf("got steps %v, want [step1]", steps)
 				}
 				_, _ = w.Write([]byte(`{
-                "logs":"{\"workflow_logs\":\"engine\",\"job_logs\":{\"1\":{\"job_name\":\"step1\",\"logs\":\"job\"}},\"engine_specific\":{\"dag\":{\"nodes\":[]}}}"
+                "workflow_id": "workflow-uuid",
+                "logs": {
+                  "workflow_logs": "engine",
+                  "job_logs": [
+                    {"id": "2", "job_name": "step1", "logs": "job",
+                     "started_at": "2026-08-23T09:00:00",
+                     "finished_at": "2026-08-23T09:01:00"},
+                    {"id": "1", "job_name": "step1", "logs": null,
+                     "started_at": "2026-08-23T09:02:00",
+                     "finished_at": null, "attempt": 2}
+                  ],
+                  "service_logs": {},
+                  "engine_specific": {"dag": {"nodes": []}}
+                }
               }`))
 			default:
 				if r.URL.Path == "/api/workflows/analysis.1/workspace/result.txt" {
@@ -177,8 +189,10 @@ func TestAPIFetcherMapsWorkflowResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if logs.WorkflowLogs != "engine" || logs.JobLogs["1"].Logs != "job" ||
-		!strings.Contains(engineSpecificText(logs.EngineSpecific), `"dag"`) {
+	if logs.WorkflowLogs != "engine" || len(logs.JobLogs) != 2 ||
+		logs.JobLogs[0].Logs != "job" || logs.JobLogs[1].ID != "1" ||
+		logs.JobLogs[1].Logs != "" || logs.JobLogs[1].FinishedAt != "" ||
+		engineSpecificText(logs.EngineSpecific) != `{"dag": {"nodes": []}}` {
 		t.Errorf("unexpected logs: %+v", logs)
 	}
 

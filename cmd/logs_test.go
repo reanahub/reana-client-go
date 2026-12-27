@@ -10,10 +10,10 @@ package cmd
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -22,6 +22,7 @@ import (
 	"github.com/jedib0t/go-pretty/v6/text"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/filterer"
@@ -44,12 +45,12 @@ func TestLogs(t *testing.T) {
 			args: []string{"-w", workflowName},
 			expected: []string{
 				"Workflow engine logs", "workflow logs",
-				"Engine internal logs", "engine logs",
+				"Engine internal logs", "{\n  \"dag\": {\n    \"nodes\": [",
 				"Service logs",
 				"Component: scheduler", "Service: dask-service-12345abc",
 				"scheduler dask logs",
 				"Component: worker-1b35478060", "worker dask logs",
-				"Job logs", "Step:", "job1", "Workflow ID:", "workflow_1",
+				"Job logs", "Step:", "job1", "Workflow ID:", "my_workflow_id",
 				"Compute backend:", "Kubernetes", "Job ID:", "backend1",
 				"Docker image:", "docker1", "Command:", "ls", "Status:", "finished",
 				"Started:", "2022-07-20T12:09:09", "Finished:", "2022-07-20T19:09:09",
@@ -67,6 +68,8 @@ func TestLogs(t *testing.T) {
 			expectedStdout: []string{
 				"Component: scheduler",
 				"Component scheduler emitted no logs.",
+				"Component: unknown",
+				"Component unknown emitted no logs.",
 			},
 		},
 		"without log information": {
@@ -104,16 +107,23 @@ func TestLogs(t *testing.T) {
 			},
 			args: []string{"-w", workflowName, "--json"},
 			expected: []string{
+				"\"workflow_id\": \"my_workflow_id\"",
+				"\"workflow_name\": \"my_workflow\"",
+				"\"page\": 1",
+				"\"size\": null",
+				"\"total\": 2",
+				"\"has_next\": false",
 				"\"workflow_logs\": \"workflow logs\"",
-				"\"job_logs\": {", "\"1\": {",
-				"\"workflow_uuid\": \"workflow_1\"",
+				"\"job_logs\": [",
+				"\"id\": \"job_uuid_1\"",
 				"\"logs\": \"workflow 1 logs\"",
 				"\"service_logs\": {",
 				"\"dask-service-12345abc\": [",
 				"\"component\": \"scheduler\"",
 				"\"content\": \"scheduler dask logs\"",
-				"\"engine_specific\": \"engine logs\"",
+				"\"engine_specific\": {",
 			},
+			unwanted: []string{"workflow_uuid"},
 		},
 		"with filters": {
 			serverResponses: map[string]ServerResponse{
@@ -156,10 +166,18 @@ func TestLogs(t *testing.T) {
 				"--filter",
 				"compute_backend=kubernetes",
 			},
-			expectedStdout: []string{"Step: 1", "Step 1 emitted no logs."},
+			expectedStdout: []string{
+				"Step: job_uuid_1",
+				"Workflow ID: my_workflow_id",
+				"Compute backend: Kubernetes",
+				"Status: finished",
+				"Step job_uuid_1 emitted no logs.",
+			},
 			unwanted: []string{
-				"job1",
-				"Workflow ID:", "workflow_1",
+				"Engine internal logs",
+				"job2",
+				"Job ID:", "Docker image:", "Command:",
+				"Started:", "Finished:",
 				"Logs:", "workflow 1 logs",
 			},
 		},
@@ -242,8 +260,6 @@ func TestLogs(t *testing.T) {
 				"step=job1",
 				"--filter",
 				"step=job2",
-				"--size",
-				"1",
 				"-i",
 				"1",
 			},
@@ -259,6 +275,45 @@ func TestLogs(t *testing.T) {
 			args:      []string{"-w", workflowName, "--follow", "--json"},
 			wantError: true,
 			expected:  []string{"--json and --follow cannot be used together"},
+		},
+		"follow with page": {
+			args:      []string{"-w", workflowName, "--follow", "--page", "1"},
+			wantError: true,
+			expected:  []string{"--follow and --page cannot be used together"},
+		},
+		"follow with size": {
+			args:      []string{"-w", workflowName, "--follow", "--size", "5"},
+			wantError: true,
+			expected:  []string{"--follow and --size cannot be used together"},
+		},
+		"follow with page and size": {
+			args: []string{
+				"-w", workflowName, "--follow", "--size", "5", "--page", "2",
+			},
+			wantError: true,
+			expected:  []string{"--follow and --page cannot be used together"},
+			unwanted:  []string{"--size cannot"},
+		},
+		"follow latest job of step": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(logsPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "logs_follow_retry_1.json",
+					additionalResponseFiles: []string{
+						"logs_follow_retry_2.json",
+						"logs_follow_retry_3.json",
+						"logs_follow_retry_4.json",
+					},
+				},
+			},
+			args: []string{
+				"-w", workflowName, "--follow", "--filter", "step=job1", "-i", "1",
+			},
+			// The second job of the step restarts its logs from the beginning.
+			expectedStdout: []string{"Starting\nStarting\nDone\n"},
+			expectedStderr: []string{
+				"Job has completed, you might want to rerun the command without the --follow flag.",
+			},
 		},
 		"follow job that does not exist": {
 			serverResponses: map[string]ServerResponse{
@@ -323,8 +378,21 @@ func TestLogs(t *testing.T) {
 			},
 			args: []string{"-w", workflowName, "--follow"},
 			expected: []string{
-				"invalid character 'm' looking for beginning of value",
+				"json: cannot unmarshal string into Go struct field logsReply.logs of type cmd.logs",
 			},
+			wantError: true,
+		},
+		"JSON output when server returns malformed logs": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(logsPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "logs_malformed.json",
+				},
+			},
+			args: []string{
+				"-w", workflowName, "--json", "--filter", "status=finished",
+			},
+			expected:  []string{"logs reply has no logs object"},
 			wantError: true,
 		},
 		"follow logs when live logs are disabled": {
@@ -422,31 +490,33 @@ func TestParseLogsFilters(t *testing.T) {
 }
 
 func TestFilterJobLogs(t *testing.T) {
-	jobLog := func(computeBackend, status, dockerImg string) map[string]any {
+	jobLog := func(id, computeBackend, status, dockerImg string) map[string]any {
 		return map[string]any{
+			"id":              id,
 			"compute_backend": computeBackend,
 			"status":          status,
 			"docker_img":      dockerImg,
 		}
 	}
-	allJobLogs := func() map[string]any {
-		return map[string]any{
-			"1": jobLog("Kubernetes", "running", "docker"),
-			"2": jobLog("Slurm", "created", "docker2"),
-			"3": jobLog("HTCondor", "created", "docker3"),
+	allJobLogs := func() []any {
+		return []any{
+			jobLog("1", "Kubernetes", "running", "docker"),
+			jobLog("2", "Slurm", "created", "docker2"),
+			jobLog("3", "HTCondor", "created", "docker3"),
+			map[string]any{"id": "4", "compute_backend": nil},
 		}
 	}
 	tests := map[string]struct {
 		filterInput []string
-		wantJobs    []string
+		wantJobs    []int
 	}{
 		"no filters": {
 			filterInput: []string{},
-			wantJobs:    []string{"1", "2", "3"},
+			wantJobs:    []int{0, 1, 2, 3},
 		},
 		"single filter": {
 			filterInput: []string{"status=created"},
-			wantJobs:    []string{"2", "3"},
+			wantJobs:    []int{1, 2},
 		},
 		"multiple filters": {
 			filterInput: []string{
@@ -454,11 +524,11 @@ func TestFilterJobLogs(t *testing.T) {
 				"compute_backend=slurm",
 				"docker_img=docker2",
 			},
-			wantJobs: []string{"2"},
+			wantJobs: []int{1},
 		},
 		"uppercase compute_backend": {
 			filterInput: []string{"compute_backend=KUBERNETES"},
-			wantJobs:    []string{"1"},
+			wantJobs:    []int{0},
 		},
 	}
 
@@ -476,18 +546,44 @@ func TestFilterJobLogs(t *testing.T) {
 				)
 			}
 
-			logsDocument := map[string]any{"job_logs": allJobLogs()}
-			filterJobLogs(logsDocument, filters)
-
-			wantJobLogs := map[string]any{}
-			for _, job := range test.wantJobs {
-				wantJobLogs[job] = allJobLogs()[job]
+			reply := map[string]any{
+				"workflow_id": "my_workflow_id",
+				"logs":        map[string]any{"job_logs": allJobLogs()},
 			}
-			if got := logsDocument["job_logs"]; !reflect.DeepEqual(
-				got,
-				wantJobLogs,
-			) {
-				t.Errorf("expected %#v, got %#v", wantJobLogs, got)
+			if err := filterJobLogs(reply, filters); err != nil {
+				t.Fatalf("filterJobLogs returned an unexpected error: %s", err)
+			}
+
+			wantJobLogs := []any{}
+			for _, job := range test.wantJobs {
+				wantJobLogs = append(wantJobLogs, allJobLogs()[job])
+			}
+			want := map[string]any{
+				"workflow_id": "my_workflow_id",
+				"logs":        map[string]any{"job_logs": wantJobLogs},
+			}
+			if !reflect.DeepEqual(reply, want) {
+				t.Errorf("expected %#v, got %#v", want, reply)
+			}
+
+			jobs := []jobLogItem{
+				{ID: "1", ComputeBackend: "Kubernetes", Status: "running",
+					DockerImg: "docker"},
+				{ID: "2", ComputeBackend: "Slurm", Status: "created",
+					DockerImg: "docker2"},
+				{ID: "3", ComputeBackend: "HTCondor", Status: "created",
+					DockerImg: "docker3"},
+				{ID: "4"},
+			}
+			var gotIDs, wantIDs []string
+			for _, job := range filterJobLogItems(jobs, filters) {
+				gotIDs = append(gotIDs, job.ID)
+			}
+			for _, job := range test.wantJobs {
+				wantIDs = append(wantIDs, jobs[job].ID)
+			}
+			if !slices.Equal(gotIDs, wantIDs) {
+				t.Errorf("expected jobs %v, got %v", wantIDs, gotIDs)
 			}
 		})
 	}
@@ -499,19 +595,15 @@ func TestLogsJSONKeepsServerValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Error while reading response file: %v", err)
 	}
-	var payload struct{ Logs string }
-	if err := json.Unmarshal(reply, &payload); err != nil {
-		t.Fatalf("Error while decoding response file: %v", err)
-	}
 
 	tests := map[string]struct {
 		filters    []string
-		removedJob string
+		removedJob bool
 	}{
 		"without filters": {},
 		"with filters": {
 			filters:    []string{"--filter", "compute_backend=kubernetes"},
-			removedJob: "2",
+			removedJob: true,
 		},
 	}
 	for name, test := range tests {
@@ -526,9 +618,11 @@ func TestLogsJSONKeepsServerValues(t *testing.T) {
 					test.filters...)...,
 			)
 
-			want := decodeJSONText(t, payload.Logs).(map[string]any)
-			if test.removedJob != "" {
-				delete(want["job_logs"].(map[string]any), test.removedJob)
+			// The whole reply, with the second job removed by the filter.
+			want := decodeJSONText(t, string(reply)).(map[string]any)
+			if test.removedJob {
+				logs := want["logs"].(map[string]any)
+				logs["job_logs"] = logs["job_logs"].([]any)[:1]
 			}
 			if got := decodeJSONText(t, output); !reflect.DeepEqual(got, want) {
 				t.Errorf(
@@ -537,31 +631,167 @@ func TestLogsJSONKeepsServerValues(t *testing.T) {
 					output,
 				)
 			}
+			for _, number := range []string{
+				"12345678901234567890",
+				"98765432109876543210",
+			} {
+				if !strings.Contains(output, number) {
+					t.Errorf("Expected %s in output, got:\n%s", number, output)
+				}
+			}
 		})
 	}
 }
 
-func logsWithFailedStep() logs {
-	engineLogs := "ENGINE LOG"
-	started, finished := "t0", "t1"
-	return logs{
-		WorkflowLogs: &engineLogs,
-		JobLogs: map[string]jobLogItem{
-			"1": {
-				WorkflowUuid:   "uuid",
-				JobName:        "fitdata",
-				ComputeBackend: "Kubernetes",
-				BackendJobId:   "reana-run-job-1",
-				DockerImg:      "img",
-				Cmd:            "echo hi",
-				Status:         "failed",
-				Logs:           "JOB LOG",
-				StartedAt:      &started,
-				FinishedAt:     &finished,
-			},
+func TestLogsReadsRepliesLargerThan16MiB(t *testing.T) {
+	workflowName := "my_workflow"
+	jobLogs := strings.Repeat("x", 17*1024*1024)
+	reply := fmt.Sprintf(
+		`{"workflow_id": "my_workflow_id", "workflow_name": "my_workflow", `+
+			`"user": "user", "live_logs_enabled": false, "page": 1, `+
+			`"size": null, "total": 1, "has_next": false, "has_prev": false, `+
+			`"logs": {"workflow_logs": null, "job_logs": [{"id": "job_uuid_1", `+
+			`"job_name": "job1", "status": "finished", "logs": "%s"}], `+
+			`"service_logs": {}, "engine_specific": null}}`,
+		jobLogs,
+	)
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != fmt.Sprintf(logsPathTemplate, workflowName) {
+				t.Errorf("Unexpected request to '%v'", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Add("Content-Type", "application/json")
+			_, _ = io.WriteString(w, reply)
+		}),
+	)
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		server.Close()
+		viper.Reset()
+	})
+
+	for name, args := range map[string][]string{
+		"plain text": {},
+		"json":       {"--json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, err := executeCommandStreams(
+				NewRootCmd(),
+				append(
+					[]string{"logs", "-w", workflowName, "-t", "1234"},
+					args...,
+				)...,
+			)
+			if err != nil {
+				t.Fatalf("Got unexpected error '%v', standard error:\n%s",
+					err, stderr)
+			}
+			if !strings.Contains(stdout, jobLogs) {
+				t.Errorf(
+					"Expected the job logs of %d bytes in the output of %d bytes",
+					len(jobLogs),
+					len(stdout),
+				)
+			}
+		})
+	}
+}
+
+func TestLogsShowsDetailsOfEveryStepInOrder(t *testing.T) {
+	output := runCommandWithReplies(
+		t,
+		map[string]string{
+			fmt.Sprintf(logsPathTemplate, "my_workflow"): "logs_incomplete.json",
 		},
-		ServiceLogs: map[string][]serviceLogItem{
-			"dask-service": {{Component: "scheduler", Content: "SCHED LOG"}},
+		"logs", "-w", "my_workflow",
+	)
+	var lines []string
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "==>") {
+			lines = append(lines, line)
+		}
+	}
+	expected := []string{
+		"==> Workflow engine logs",
+		"==> Job logs",
+		"==> Step: job_uuid_1",
+		"==> Workflow ID: my_workflow_id",
+		"==> Compute backend: Kubernetes",
+		"==> Status: finished",
+		"==> Step job_uuid_1 emitted no logs.",
+		"==> Step: job2",
+		"==> Workflow ID: my_workflow_id",
+		"==> Compute backend: Slurm",
+		"==> Job ID: backend2",
+		"==> Docker image: docker2",
+		"==> Command: cd folder",
+		"==> Status: running",
+		"==> Started: 2022-07-21T12:09:09",
+		"==> Finished: 2022-07-21T19:09:09",
+		"==> Logs:",
+	}
+	if !slices.Equal(lines, expected) {
+		t.Errorf("Expected %q, got %q", expected, lines)
+	}
+}
+
+func TestLogsShowsEngineSpecificDataAsIndentedJSON(t *testing.T) {
+	output := runCommandWithReplies(
+		t,
+		map[string]string{
+			fmt.Sprintf(logsPathTemplate, "my_workflow"): "logs_newer_server.json",
+		},
+		"logs", "-w", "my_workflow",
+	)
+	expected := "==> Engine internal logs\n" +
+		"{\n  \"dag\": {\n    \"size\": 98765432109876543210,\n" +
+		"    \"site\": \"Genève\"\n  }\n}\n"
+	if !strings.Contains(output, expected) {
+		t.Errorf("Expected %q in output, got:\n%s", expected, output)
+	}
+}
+
+func TestFindJobByStepSelectsLatestJob(t *testing.T) {
+	jobs := []jobLogItem{
+		{ID: "c", JobName: "step", Logs: "first"},
+		{ID: "a", JobName: "step", Logs: "second"},
+		{ID: "b", JobName: "other", Logs: "other"},
+	}
+	if job := findJobByStep(jobs, "step"); job == nil || job.Logs != "second" {
+		t.Errorf("Expected the latest job of the step, got %#v", job)
+	}
+	if job := findJobByStep(jobs, "missing"); job != nil {
+		t.Errorf("Expected no job, got %#v", job)
+	}
+}
+
+func logsWithFailedStep() logsReply {
+	return logsReply{
+		WorkflowID: "uuid",
+		Logs: logs{
+			WorkflowLogs: "ENGINE LOG",
+			JobLogs: []jobLogItem{
+				{
+					ID:             "1",
+					JobName:        "fitdata",
+					ComputeBackend: "Kubernetes",
+					BackendJobID:   "reana-run-job-1",
+					DockerImg:      "img",
+					Cmd:            "echo hi",
+					Status:         "failed",
+					Logs:           "JOB LOG",
+					StartedAt:      "t0",
+					FinishedAt:     "t1",
+				},
+			},
+			ServiceLogs: map[string][]serviceLogItem{
+				"dask-service": {
+					{Component: "scheduler", Content: "SCHED LOG"},
+				},
+			},
 		},
 	}
 }

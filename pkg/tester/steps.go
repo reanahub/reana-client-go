@@ -9,6 +9,7 @@ under the terms of the MIT License; see LICENSE file for more details.
 package tester
 
 import (
+	"bytes"
 	"crypto/md5" // MD5 is retained for Python-client feature parity.
 	"crypto/sha256"
 	"crypto/sha512"
@@ -23,6 +24,8 @@ import (
 	"unicode/utf8"
 
 	messages "github.com/cucumber/messages/go/v34"
+
+	"github.com/reanahub/reana-client-go/pkg/datautils"
 )
 
 const workflowTimeFormat = "2006-01-02T15:04:05"
@@ -141,18 +144,36 @@ func totalWorkspaceSize(
 	return files[0].Size, nil
 }
 
+// engineSpecificText returns engine-specific data as the text that the
+// Python client searches: nothing for empty data, and otherwise the JSON
+// value on one line, with a space after each comma and colon.
 func engineSpecificText(content json.RawMessage) string {
-	if len(content) == 0 || string(content) == "null" {
+	if datautils.IsEmptyJSON(content) {
 		return ""
-	}
-	var text string
-	if err := json.Unmarshal(content, &text); err == nil {
-		return text
 	}
 	// Engines such as Yadage return structured DAG metadata instead of text.
 	// Search its serialised JSON so engine-log assertions can still match it,
 	// accepting that matches may come from structure rather than log output.
-	return string(content)
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, content); err != nil {
+		return string(content)
+	}
+	var text strings.Builder
+	inString, escaped := false, false
+	for _, character := range datautils.UnescapeJSONStrings(compact.Bytes()) {
+		text.WriteByte(character)
+		switch {
+		case escaped:
+			escaped = false
+		case inString && character == '\\':
+			escaped = true
+		case character == '"':
+			inString = !inString
+		case !inString && (character == ',' || character == ':'):
+			text.WriteByte(' ')
+		}
+	}
+	return text.String()
 }
 
 func logsContain(logs WorkflowLogs, content string) bool {
@@ -170,28 +191,13 @@ func logsContain(logs WorkflowLogs, content string) bool {
 	return false
 }
 
+// findJob returns the most recently created job of a step, which comes last
+// in the creation-ordered job logs.
 func findJob(logs WorkflowLogs, stepName string) (JobLog, error) {
-	var selected JobLog
-	selectedKey := ""
-	found := false
-	for key, job := range logs.JobLogs {
-		if job.JobName != stepName {
-			continue
+	for i := len(logs.JobLogs) - 1; i >= 0; i-- {
+		if logs.JobLogs[i].JobName == stepName {
+			return logs.JobLogs[i], nil
 		}
-		// Select the most recently started retry or scatter job. This approximates
-		// the Python client selecting the last entry from the server's
-		// creation-ordered job map. Timestamps use a fixed-width format, so they
-		// compare chronologically as strings. Job IDs are random UUIDs and serve
-		// only as deterministic tie-breakers.
-		if !found || job.StartedAt > selected.StartedAt ||
-			(job.StartedAt == selected.StartedAt && key > selectedKey) {
-			selected = job
-			selectedKey = key
-			found = true
-		}
-	}
-	if found {
-		return selected, nil
 	}
 	return JobLog{}, failf(`No job was found for the step "%s".`, stepName)
 }
@@ -499,6 +505,9 @@ func assertStepDuration(dataFetcher DataFetcher) stepHandler {
 		job, err := findJob(logs, stepName)
 		if err != nil {
 			return err
+		}
+		if job.StartedAt == "" || job.FinishedAt == "" {
+			return failf(`The step "%s" has not finished.`, stepName)
 		}
 		startedAt, err := parseWorkflowTime(job.StartedAt)
 		if err != nil {

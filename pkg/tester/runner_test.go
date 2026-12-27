@@ -36,8 +36,9 @@ func newMockFetcher() *mockFetcher {
 		logs: WorkflowLogs{
 			WorkflowLogs:   "Building DAG of jobs\n3 of 3 steps (100%) done",
 			EngineSpecific: json.RawMessage(`"engine-specific output"`),
-			JobLogs: map[string]JobLog{
-				"1": {
+			JobLogs: []JobLog{
+				{
+					ID:      "1",
 					JobName: "gendata",
 					Logs: "variables\n---------\n" +
 						"(a0,a1,mean,nbkg,nsig,sig1frac,sigma1,x)\n" +
@@ -45,7 +46,8 @@ func newMockFetcher() *mockFetcher {
 					StartedAt:  "2026-08-23T09:00:00",
 					FinishedAt: "2026-08-23T09:02:00",
 				},
-				"2": {
+				{
+					ID:         "2",
 					JobName:    "fitdata",
 					Logs:       "MIGRAD MINIMIZATION HAS CONVERGED.",
 					StartedAt:  "2026-08-23T09:02:00",
@@ -98,10 +100,10 @@ func (f *mockFetcher) Logs(_ string, steps []string) (WorkflowLogs, error) {
 	if len(steps) == 0 {
 		return f.logs, nil
 	}
-	filtered := WorkflowLogs{JobLogs: map[string]JobLog{}}
-	for id, job := range f.logs.JobLogs {
+	filtered := WorkflowLogs{JobLogs: []JobLog{}}
+	for _, job := range f.logs.JobLogs {
 		if job.JobName == steps[0] {
-			filtered.JobLogs[id] = job
+			filtered.JobLogs = append(filtered.JobLogs, job)
 		}
 	}
 	return filtered, nil
@@ -311,79 +313,28 @@ func TestHumanReadableToBytes(t *testing.T) {
 	}
 }
 
-func TestFindJobSelectsLatestMatchingEntryDeterministically(t *testing.T) {
-	tests := map[string]struct {
-		logs WorkflowLogs
-		want string
-	}{
-		"latest start time takes precedence over job ID": {
-			logs: WorkflowLogs{JobLogs: map[string]JobLog{
-				"3": {JobName: "other", Logs: "other"},
-				"z": {
-					JobName:   "step",
-					Logs:      "first",
-					StartedAt: "2026-08-23T09:00:00",
-				},
-				"a": {
-					JobName:   "step",
-					Logs:      "last",
-					StartedAt: "2026-08-23T09:01:00",
-				},
-			}},
-			want: "last",
-		},
-		"job ID breaks start time ties": {
-			logs: WorkflowLogs{JobLogs: map[string]JobLog{
-				"a": {
-					JobName:   "step",
-					Logs:      "first",
-					StartedAt: "2026-08-23T09:00:00",
-				},
-				"z": {
-					JobName:   "step",
-					Logs:      "last",
-					StartedAt: "2026-08-23T09:00:00",
-				},
-			}},
-			want: "last",
-		},
-		"missing start times fall back to job ID": {
-			logs: WorkflowLogs{JobLogs: map[string]JobLog{
-				"a": {JobName: "step", Logs: "first"},
-				"z": {JobName: "step", Logs: "last"},
-			}},
-			want: "last",
-		},
-		"started job wins over job with missing start time": {
-			logs: WorkflowLogs{JobLogs: map[string]JobLog{
-				"z": {JobName: "step", Logs: "not started"},
-				"a": {
-					JobName:   "step",
-					Logs:      "started",
-					StartedAt: "2026-08-23T09:00:00",
-				},
-			}},
-			want: "started",
-		},
+func TestFindJobSelectsMostRecentlyCreatedJob(t *testing.T) {
+	// Jobs come in creation order, whatever their start times and UUIDs.
+	logs := WorkflowLogs{JobLogs: []JobLog{
+		{ID: "a", JobName: "step", Logs: "first",
+			StartedAt: "2026-08-23T09:01:00"},
+		{ID: "z", JobName: "step", Logs: "second",
+			StartedAt: "2026-08-23T09:02:00"},
+		{ID: "b", JobName: "step", Logs: "last"},
+		{ID: "c", JobName: "other", Logs: "other"},
+	}}
+	job, err := findJob(logs, "step")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			job, err := findJob(test.logs, "step")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if job.Logs != test.want {
-				t.Errorf("got logs %q, want %q", job.Logs, test.want)
-			}
-		})
+	if job.Logs != "last" {
+		t.Errorf("got logs %q, want %q", job.Logs, "last")
 	}
 }
 
 func TestFindJobRejectsUnknownStepName(t *testing.T) {
 	if _, err := findJob(
-		WorkflowLogs{JobLogs: map[string]JobLog{
-			"1": {JobName: "other"},
-		}},
+		WorkflowLogs{JobLogs: []JobLog{{ID: "1", JobName: "other"}}},
 		"step",
 	); err == nil {
 		t.Error("expected an invalid step name error")

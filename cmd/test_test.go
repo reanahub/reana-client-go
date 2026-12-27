@@ -302,7 +302,7 @@ Scenario: workflow failed
 		case "/api/workflows/analysis.1/logs":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(
-				`{"logs":"{\"workflow_logs\":\"present\",\"job_logs\":{},\"engine_specific\":null}"}`,
+				`{"workflow_id":"workflow-uuid","logs":{"workflow_logs":"present","job_logs":[],"service_logs":{},"engine_specific":null}}`,
 			))
 		default:
 			t.Fatalf("unexpected request: %s", r.URL.Path)
@@ -382,7 +382,7 @@ Scenario: workflow undefined
 		case "/api/workflows/analysis.1/logs":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(
-				`{"logs":"{\"workflow_logs\":\"present\",\"job_logs\":{},\"engine_specific\":null}"}`,
+				`{"workflow_id":"workflow-uuid","logs":{"workflow_logs":"present","job_logs":[],"service_logs":{},"engine_specific":null}}`,
 			))
 		}
 	})

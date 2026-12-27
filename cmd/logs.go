@@ -9,6 +9,7 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,13 +58,21 @@ const logsFollowMinInterval = 1
 // logsFollowDefautlInterval is the default interval between log polling.
 const logsFollowDefautlInterval = 10
 
-// logs struct that contains the logs of a workflow.
-// Pointers used for nullable values
+// logsReply struct that contains the reply of the server with the logs of a
+// workflow.
+type logsReply struct {
+	WorkflowID      string `json:"workflow_id"`
+	LiveLogsEnabled bool   `json:"live_logs_enabled"`
+	Logs            logs   `json:"logs"`
+}
+
+// logs struct that contains the logs of a workflow. Null values decode as
+// empty strings, which the output treats as missing.
 type logs struct {
-	WorkflowLogs   *string                     `json:"workflow_logs"`
-	JobLogs        map[string]jobLogItem       `json:"job_logs"`
+	WorkflowLogs   string                      `json:"workflow_logs"`
+	JobLogs        []jobLogItem                `json:"job_logs"`
 	ServiceLogs    map[string][]serviceLogItem `json:"service_logs"`
-	EngineSpecific *string                     `json:"engine_specific"`
+	EngineSpecific json.RawMessage             `json:"engine_specific"`
 }
 
 // serviceLogItem struct that contains a single component's log within a service.
@@ -74,16 +83,29 @@ type serviceLogItem struct {
 
 // jobLogItem struct that contains the log information of a job.
 type jobLogItem struct {
-	WorkflowUuid   string  `json:"workflow_uuid"`
-	JobName        string  `json:"job_name"`
-	ComputeBackend string  `json:"compute_backend"`
-	BackendJobId   string  `json:"backend_job_id"`
-	DockerImg      string  `json:"docker_img"`
-	Cmd            string  `json:"cmd"`
-	Status         string  `json:"status"`
-	Logs           string  `json:"logs"`
-	StartedAt      *string `json:"started_at"`
-	FinishedAt     *string `json:"finished_at"`
+	ID             string `json:"id"`
+	JobName        string `json:"job_name"`
+	ComputeBackend string `json:"compute_backend"`
+	BackendJobID   string `json:"backend_job_id"`
+	DockerImg      string `json:"docker_img"`
+	Cmd            string `json:"cmd"`
+	Status         string `json:"status"`
+	Logs           string `json:"logs"`
+	StartedAt      string `json:"started_at"`
+	FinishedAt     string `json:"finished_at"`
+}
+
+// detail returns the job detail that a logs filter key names.
+func (job jobLogItem) detail(key string) string {
+	switch key {
+	case "compute_backend":
+		return job.ComputeBackend
+	case "docker_img":
+		return job.DockerImg
+	case "status":
+		return job.Status
+	}
+	return ""
 }
 
 // logsOptions struct that contains the options of the logs command.
@@ -118,6 +140,15 @@ func newLogsCmd() *cobra.Command {
 				return validator.NewUsageError(errors.New(
 					"--json and --follow cannot be used together",
 				))
+			}
+			// Following shows the latest logs, which no page may hold.
+			for _, flag := range []string{"page", "size"} {
+				if o.follow && cmd.Flags().Changed(flag) {
+					return validator.NewUsageError(fmt.Errorf(
+						"--follow and --%s cannot be used together",
+						flag,
+					))
+				}
 			}
 			api, err := client.ApiClient(o.token)
 			if err != nil {
@@ -220,7 +251,7 @@ func (r *logsCommandRunner) followLogs(
 	steps []string,
 ) error {
 	stepLength := len(steps)
-	var step, previousLogs string
+	var step, previousLogs, previousJobID string
 
 	if stepLength > 0 {
 		step = steps[0]
@@ -240,7 +271,7 @@ func (r *logsCommandRunner) followLogs(
 	workflowStatusParams.SetWorkflowIDOrName(r.options.workflow)
 
 	for {
-		newLogs, status, err := r.getLogsWithStatus(
+		newLogs, jobID, status, err := r.getLogsWithStatus(
 			step,
 			logsParams,
 			workflowStatusParams,
@@ -249,6 +280,11 @@ func (r *logsCommandRunner) followLogs(
 			return err
 		}
 
+		// A new job of the step, such as a retry, starts its own logs.
+		if jobID != previousJobID {
+			previousLogs = ""
+			previousJobID = jobID
+		}
 		fmt.Fprint(cmd.OutOrStdout(), strings.TrimPrefix(newLogs, previousLogs))
 
 		if slices.Contains(config.WorkflowCompletedStatuses, status) {
@@ -273,23 +309,24 @@ func (r *logsCommandRunner) followLogs(
 	}
 }
 
-// getData retrieves logs and status of a workflow or a job.
+// getLogsWithStatus retrieves the logs and status of a workflow, or of the
+// latest job of a step, together with the UUID of that job.
 func (r *logsCommandRunner) getLogsWithStatus(
 	step string,
 	logsParams *operations.GetWorkflowLogsParams,
 	workflowStatusParams *operations.GetWorkflowStatusParams,
-) (string, string, error) {
+) (string, string, string, error) {
 	workflowLogs, err := r.getLogs(logsParams)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	if step != "" {
 		job := findJobByStep(workflowLogs.JobLogs, step)
 		if job == nil {
-			return "", "", fmt.Errorf("step %s not found", step)
+			return "", "", "", fmt.Errorf("step %s not found", step)
 		}
-		return job.Logs, job.Status, nil
+		return job.Logs, job.ID, job.Status, nil
 	}
 
 	statusResponse, err := r.api.Operations.GetWorkflowStatus(
@@ -297,40 +334,52 @@ func (r *logsCommandRunner) getLogsWithStatus(
 		nil,
 	)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
-	return *workflowLogs.WorkflowLogs, statusResponse.GetPayload().Status, nil
+	return workflowLogs.WorkflowLogs, "", statusResponse.GetPayload().Status, nil
 }
 
-// getLogsDocument retrieves the logs document of a workflow, as the server
-// sent it.
-func (r *logsCommandRunner) getLogsDocument(
+// getLogsReplyBody retrieves the reply of the server with the logs of a
+// workflow, as the server sent it, whatever its size.
+func (r *logsCommandRunner) getLogsReplyBody(
 	logsParams *operations.GetWorkflowLogsParams,
-) (string, error) {
-	logsResp, err := r.api.Operations.GetWorkflowLogs(logsParams, nil)
-	if err != nil {
-		return "", err
-	}
-	if r.options.follow && !logsResp.GetPayload().LiveLogsEnabled {
-		return "", fmt.Errorf(
-			"live logs are not enabled, please rerun the command without the --follow flag",
-		)
-	}
-	return logsResp.GetPayload().Logs, nil
+) ([]byte, error) {
+	var body []byte
+	_, err := r.api.Operations.GetWorkflowLogs(
+		logsParams,
+		nil,
+		client.KeepLogsReplyBody(&body),
+	)
+	return body, err
 }
 
-// getLogs retrieves logs of a workflow and unmarshals data into logs structure.
+// decodeLogsReply decodes the reply of the server with the logs of a
+// workflow.
+func decodeLogsReply(body []byte) (logsReply, error) {
+	var reply logsReply
+	err := json.Unmarshal(body, &reply)
+	return reply, err
+}
+
+// getLogs retrieves the logs of a workflow.
 func (r *logsCommandRunner) getLogs(
 	logsParams *operations.GetWorkflowLogsParams,
 ) (logs, error) {
-	var workflowLogs logs
-	document, err := r.getLogsDocument(logsParams)
+	body, err := r.getLogsReplyBody(logsParams)
 	if err != nil {
-		return workflowLogs, err
+		return logs{}, err
 	}
-	err = json.Unmarshal([]byte(document), &workflowLogs)
-	return workflowLogs, err
+	reply, err := decodeLogsReply(body)
+	if err != nil {
+		return logs{}, err
+	}
+	if r.options.follow && !reply.LiveLogsEnabled {
+		return logs{}, fmt.Errorf(
+			"live logs are not enabled, please rerun the command without the --follow flag",
+		)
+	}
+	return reply.Logs, nil
 }
 
 // validateOptions validates the options of the logs command.
@@ -357,60 +406,41 @@ func (r *logsCommandRunner) retrieveLogs(
 	cmd *cobra.Command,
 	steps []string,
 ) error {
-	if !r.options.jsonOutput && !hasJobLogFilters(filters) {
-		workflowLogs, err := r.getLogs(logsParams)
+	body, err := r.getLogsReplyBody(logsParams)
+	if err != nil {
+		return err
+	}
+
+	if r.options.jsonOutput {
+		// Filter the reply as the server sent it, so that JSON output keeps
+		// all its values, including those that the client does not know yet.
+		reply, err := datautils.DecodeJSONObject(body)
 		if err != nil {
 			return err
 		}
-		displayHumanFriendlyLogs(cmd, workflowLogs, steps)
-		return nil
+		if err := filterJobLogs(reply, filters); err != nil {
+			return err
+		}
+		return displayer.DisplayJsonOutput(reply, cmd.OutOrStdout())
 	}
 
-	document, err := r.getLogsDocument(logsParams)
+	reply, err := decodeLogsReply(body)
 	if err != nil {
 		return err
 	}
-	// Filter the document as the server sent it, so that JSON output keeps
-	// all its values, including those that the client does not know yet.
-	logsDocument, err := datautils.DecodeJSONObject([]byte(document))
-	if err != nil {
-		return err
-	}
-	filterJobLogs(logsDocument, filters)
-
-	if r.options.jsonOutput {
-		return displayer.DisplayJsonOutput(logsDocument, cmd.OutOrStdout())
-	}
-
-	filteredDocument, err := json.Marshal(logsDocument)
-	if err != nil {
-		return err
-	}
-	var workflowLogs logs
-	if err := json.Unmarshal(filteredDocument, &workflowLogs); err != nil {
-		return err
-	}
-	displayHumanFriendlyLogs(cmd, workflowLogs, steps)
+	reply.Logs.JobLogs = filterJobLogItems(reply.Logs.JobLogs, filters)
+	displayHumanFriendlyLogs(cmd, reply, steps)
 	return nil
 }
 
-// findJobByStep returns the job whose JobName matches step, or nil
-// if no entry matches. When several jobs share the same step name
-// (scatter and parallel steps in yadage/cwl, snakemake fan-outs,
-// retried jobs all produce many Job rows under one job_name), the
-// one with the lowest map key is returned so the choice is stable
-// across calls; ranging over a Go map directly would yield a
-// non-deterministic entry.
-func findJobByStep(items map[string]jobLogItem, step string) *jobLogItem {
-	keys := make([]string, 0, len(items))
-	for k := range items {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if items[k].JobName == step {
-			item := items[k]
-			return &item
+// findJobByStep returns the most recently created job of a step, or nil if
+// the step has no job. Several jobs share a step name when a step is
+// retried, scattered or fanned out; the server lists jobs in creation order,
+// so the latest one is the last.
+func findJobByStep(jobs []jobLogItem, step string) *jobLogItem {
+	for i := len(jobs) - 1; i >= 0; i-- {
+		if jobs[i].JobName == step {
+			return &jobs[i]
 		}
 	}
 	return nil
@@ -444,47 +474,93 @@ func parseLogsFilters(filterInput []string) (filterer.Filters, error) {
 	return filters, nil
 }
 
-// hasJobLogFilters reports whether the client filters the job logs; the
+// jobLogMatches reports whether a job matches the filters that the client
+// applies, given a function that returns the job detail of a filter key. The
 // server applies the step filter itself.
-func hasJobLogFilters(filters filterer.Filters) bool {
+func jobLogMatches(
+	filters filterer.Filters,
+	detail func(key string) string,
+) bool {
 	for _, filterKey := range filters.SingleFilterKeys {
-		if filterValue, _ := filters.GetSingle(filterKey); filterValue != "" {
-			return true
+		filterValue, _ := filters.GetSingle(filterKey)
+		if filterValue == "" {
+			continue
+		}
+		if filterKey == "compute_backend" {
+			filterValue = config.ReanaComputeBackends[strings.ToLower(filterValue)]
+		}
+		if detail(filterKey) != filterValue {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
-// filterJobLogs removes the job logs of a logs document that do not match
-// the given filters.
-func filterJobLogs(logsDocument map[string]any, filters filterer.Filters) {
-	jobLogs, _ := logsDocument["job_logs"].(map[string]any)
-	for jobLogKey, jobLogValue := range jobLogs {
+// filterJobLogs removes the jobs that do not match the filters from the
+// logs reply of the server, keeping all values of the other jobs.
+func filterJobLogs(reply map[string]any, filters filterer.Filters) error {
+	workflowLogs, ok := reply["logs"].(map[string]any)
+	if !ok {
+		return errors.New("logs reply has no logs object")
+	}
+	jobLogs, ok := workflowLogs["job_logs"].([]any)
+	if !ok {
+		return errors.New("logs reply has no list of job logs")
+	}
+	kept := make([]any, 0, len(jobLogs))
+	for _, jobLogValue := range jobLogs {
 		jobLog, _ := jobLogValue.(map[string]any)
-		for _, filterKey := range filters.SingleFilterKeys {
-			filterValue, _ := filters.GetSingle(filterKey)
-			if filterKey == "compute_backend" {
-				filterValue = config.ReanaComputeBackends[strings.ToLower(filterValue)]
-			}
-			if value, _ := jobLog[filterKey].(string); filterValue != "" &&
-				value != filterValue {
-				delete(jobLogs, jobLogKey)
-				break
-			}
+		if jobLogMatches(filters, func(key string) string {
+			value, _ := jobLog[key].(string)
+			return value
+		}) {
+			kept = append(kept, jobLogValue)
 		}
 	}
+	workflowLogs["job_logs"] = kept
+	return nil
+}
+
+// filterJobLogItems returns the jobs that match the filters.
+func filterJobLogItems(
+	jobs []jobLogItem,
+	filters filterer.Filters,
+) []jobLogItem {
+	kept := make([]jobLogItem, 0, len(jobs))
+	for _, job := range jobs {
+		if jobLogMatches(filters, job.detail) {
+			kept = append(kept, job)
+		}
+	}
+	return kept
+}
+
+// indentJSON indents a JSON value by two spaces, keeping the order of its
+// fields and its values as the server sent them, with strings unescaped as
+// the Python client prints them.
+func indentJSON(value json.RawMessage) string {
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, value, "", "  "); err != nil {
+		return string(value)
+	}
+	return string(datautils.UnescapeJSONStrings(indented.Bytes()))
 }
 
 // displayHumanFriendlyLogs displays the logs in a human friendly way.
-func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
-	if logs.WorkflowLogs != nil && *logs.WorkflowLogs != "" {
+func displayHumanFriendlyLogs(
+	cmd *cobra.Command,
+	reply logsReply,
+	steps []string,
+) {
+	logs := reply.Logs
+	if logs.WorkflowLogs != "" {
 		displayLogHeader(cmd, "Workflow engine logs")
-		cmd.Println(*logs.WorkflowLogs)
+		cmd.Println(logs.WorkflowLogs)
 	}
 
-	if logs.EngineSpecific != nil && *logs.EngineSpecific != "" {
+	if !datautils.IsEmptyJSON(logs.EngineSpecific) {
 		displayLogHeader(cmd, "Engine internal logs")
-		cmd.Println(*logs.EngineSpecific)
+		cmd.Println(indentJSON(logs.EngineSpecific))
 	}
 
 	serviceNames := make([]string, 0, len(logs.ServiceLogs))
@@ -504,10 +580,14 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 				cmd.OutOrStdout(),
 			)
 			for _, entry := range logs.ServiceLogs[serviceName] {
+				component := entry.Component
+				if component == "" {
+					component = "unknown"
+				}
 				displayer.WriteDetail(
 					cmd.OutOrStdout(),
 					"Component",
-					entry.Component,
+					component,
 				)
 				if entry.Content != "" {
 					displayer.WriteDetail(cmd.OutOrStdout(), "Logs", "")
@@ -515,7 +595,7 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 				} else {
 					msg := fmt.Sprintf(
 						"Component %s emitted no logs.",
-						entry.Component,
+						component,
 					)
 					// Part of the log report, so keep it on stdout.
 					displayer.WriteMessage(
@@ -557,8 +637,8 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 
 	if len(logs.JobLogs) > 0 {
 		displayLogHeader(cmd, "Job logs")
-		for jobId, jobItem := range logs.JobLogs {
-			jobNameOrId := jobId
+		for _, jobItem := range logs.JobLogs {
+			jobNameOrId := jobItem.ID
 			if jobItem.JobName != "" {
 				jobNameOrId = jobItem.JobName
 			}
@@ -569,15 +649,15 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 				cmd.OutOrStdout(),
 			)
 
-			displayLogItem(cmd, &jobItem.WorkflowUuid, "Workflow ID")
-			displayLogItem(cmd, &jobItem.ComputeBackend, "Compute backend")
-			displayLogItem(cmd, &jobItem.BackendJobId, "Job ID")
-			displayLogItem(cmd, &jobItem.DockerImg, "Docker image")
-			displayLogItem(cmd, &jobItem.Cmd, "Command")
+			displayLogItem(cmd, reply.WorkflowID, "Workflow ID")
+			displayLogItem(cmd, jobItem.ComputeBackend, "Compute backend")
+			displayLogItem(cmd, jobItem.BackendJobID, "Job ID")
+			displayLogItem(cmd, jobItem.DockerImg, "Docker image")
+			displayLogItem(cmd, jobItem.Cmd, "Command")
 			if statusColor, ok := displayer.JobStatusToColor[jobItem.Status]; ok {
-				displayLogItem(cmd, &jobItem.Status, "Status", statusColor)
+				displayLogItem(cmd, jobItem.Status, "Status", statusColor)
 			} else {
-				displayLogItem(cmd, &jobItem.Status, "Status")
+				displayLogItem(cmd, jobItem.Status, "Status")
 			}
 			displayLogItem(cmd, jobItem.StartedAt, "Started")
 			displayLogItem(cmd, jobItem.FinishedAt, "Finished")
@@ -599,18 +679,18 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 	}
 }
 
-// displayLogItem displays an optional detail of a job if it is not nil or an
-// empty string, with its value coloured with valueColors if given.
+// displayLogItem displays an optional detail of a job if it is not empty,
+// with its value coloured with valueColors if given.
 func displayLogItem(
 	cmd *cobra.Command,
-	item *string,
+	item string,
 	title string,
 	valueColors ...text.Color,
 ) {
-	if item == nil || *item == "" {
+	if item == "" {
 		return
 	}
-	displayer.WriteDetail(cmd.OutOrStdout(), title, *item, valueColors...)
+	displayer.WriteDetail(cmd.OutOrStdout(), title, item, valueColors...)
 }
 
 // displayLogHeader displays a header for a group of logs represented by title.

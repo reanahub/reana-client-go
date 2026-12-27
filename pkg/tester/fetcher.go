@@ -155,22 +155,28 @@ func (f *APIFetcher) Logs(
 	if len(steps) > 0 {
 		params.SetSteps(steps)
 	}
-	response, err := f.api.Operations.GetWorkflowLogs(params, nil)
+	var body []byte
+	_, err := f.api.Operations.GetWorkflowLogs(
+		params,
+		nil,
+		client.KeepLogsReplyBody(&body),
+	)
 	if err != nil {
 		return WorkflowLogs{}, err
 	}
-	payload := response.GetPayload()
-	if payload == nil {
-		return WorkflowLogs{}, errors.New("workflow logs response is empty")
+	var reply struct {
+		Logs *WorkflowLogs `json:"logs"`
 	}
-	var logs WorkflowLogs
-	if err := json.Unmarshal([]byte(payload.Logs), &logs); err != nil {
+	if err := json.Unmarshal(body, &reply); err != nil {
 		return WorkflowLogs{}, fmt.Errorf(
 			"could not decode workflow logs: %w",
 			err,
 		)
 	}
-	return logs, nil
+	if reply.Logs == nil {
+		return WorkflowLogs{}, errors.New("workflow logs response is empty")
+	}
+	return *reply.Logs, nil
 }
 
 // Download returns raw workspace file content.

@@ -98,3 +98,76 @@ func DecodeJSON(data []byte, value any) error {
 	}
 	return nil
 }
+
+// UnescapeJSONStrings rewrites the strings of valid JSON data with as few
+// escapes as possible, as Python writes them with ensure_ascii=False, so
+// that "Gen\u00e8ve" reads "Genève". It keeps everything else as it is,
+// including the order of fields and the numbers as written.
+func UnescapeJSONStrings(data []byte) []byte {
+	var unescaped bytes.Buffer
+	for start := 0; start < len(data); {
+		if data[start] != '"' {
+			unescaped.WriteByte(data[start])
+			start++
+			continue
+		}
+		end := start + 1
+		for end < len(data) && data[end] != '"' {
+			if data[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(data) {
+			unescaped.Write(data[start:])
+			break
+		}
+		literal := data[start : end+1]
+		var value string
+		encoded, err := literal, json.Unmarshal(literal, &value)
+		if err == nil {
+			encoded = encodeJSONString(value)
+		}
+		unescaped.Write(encoded)
+		start = end + 1
+	}
+	return unescaped.Bytes()
+}
+
+// encodeJSONString returns a string as JSON, escaping only the characters
+// that JSON requires to be escaped.
+func encodeJSONString(value string) []byte {
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+	return bytes.TrimSuffix(encoded.Bytes(), []byte("\n"))
+}
+
+// IsEmptyJSON reports whether data holds null, false, zero, or an empty
+// string, array or object, which the Python client treats as no value.
+func IsEmptyJSON(data []byte) bool {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return true
+	}
+	var value any
+	if err := DecodeJSON(data, &value); err != nil {
+		return false
+	}
+	switch value := value.(type) {
+	case nil:
+		return true
+	case bool:
+		return !value
+	case string:
+		return value == ""
+	case []any:
+		return len(value) == 0
+	case map[string]any:
+		return len(value) == 0
+	case json.Number:
+		number, err := value.Float64()
+		return err == nil && number == 0
+	}
+	return false
+}

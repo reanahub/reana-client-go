@@ -1,0 +1,42 @@
+{
+  "workflow_id": "my_workflow_id",
+  "workflow_name": "my_workflow",
+  "user": "user",
+  "live_logs_enabled": true,
+  "page": 1,
+  "size": null,
+  "total": 2,
+  "has_next": false,
+  "has_prev": false,
+  "logs": {
+    "workflow_logs": null,
+    "job_logs": [
+      {
+        "id": "job_uuid_b",
+        "job_name": "job1",
+        "status": "failed",
+        "compute_backend": "Kubernetes",
+        "backend_job_id": null,
+        "docker_img": null,
+        "cmd": null,
+        "logs": "Starting\n",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "job_uuid_a",
+        "job_name": "job1",
+        "status": "running",
+        "compute_backend": "Kubernetes",
+        "backend_job_id": null,
+        "docker_img": null,
+        "cmd": null,
+        "logs": "Starting\n",
+        "started_at": null,
+        "finished_at": null
+      }
+    ],
+    "service_logs": {},
+    "engine_specific": null
+  }
+}

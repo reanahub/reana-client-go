@@ -584,6 +584,30 @@ func (c *AuthenticatedClient) GetInteractiveSessionSecret(
 	return *response.Payload.SessionSecret, nil
 }
 
+// KeepLogsReplyBody returns an option of the GetWorkflowLogs operation that
+// stores the body of a successful reply in body, as the server sent it, for
+// the caller to decode. Unlike KeepReplyBody, it reads replies of any size,
+// because the logs of large workflows may exceed the limit of other replies.
+// The payload of the reply that the operation returns stays nil.
+func KeepLogsReplyBody(body *[]byte) operations.ClientOption {
+	return func(operation *runtime.ClientOperation) {
+		reader := operation.Reader
+		operation.Reader = runtime.ClientResponseReaderFunc(
+			func(response runtime.ClientResponse, consumer runtime.Consumer) (any, error) {
+				if response.Code() != http.StatusOK {
+					return reader.ReadResponse(response, consumer)
+				}
+				data, err := io.ReadAll(response.Body())
+				if err != nil {
+					return nil, err
+				}
+				*body = data
+				return operations.NewGetWorkflowLogsOK(), nil
+			},
+		)
+	}
+}
+
 // KeepReplyBody returns an operation option that stores the body of a
 // successful reply in body, so that a command can print exactly what the
 // server sent, including values that the client does not know yet.

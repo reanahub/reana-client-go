@@ -58,8 +58,11 @@ type FileInfo struct {
 	HumanReadable string
 }
 
-// JobLog contains the log output and execution timestamps for one job.
+// JobLog contains the log output and execution timestamps for one job. Null
+// values decode as empty strings, so that jobs without logs count as having
+// empty logs.
 type JobLog struct {
+	ID         string `json:"id"`
 	JobName    string `json:"job_name"`
 	Logs       string `json:"logs"`
 	StartedAt  string `json:"started_at"`
@@ -68,8 +71,9 @@ type JobLog struct {
 
 // WorkflowLogs contains engine and job logs returned by REANA.
 type WorkflowLogs struct {
-	WorkflowLogs string            `json:"workflow_logs"`
-	JobLogs      map[string]JobLog `json:"job_logs"`
+	WorkflowLogs string `json:"workflow_logs"`
+	// JobLogs are ordered by creation time, so the latest job comes last.
+	JobLogs []JobLog `json:"job_logs"`
 	// EngineSpecific is raw because engines return text or structured data.
 	// Decoding into a string would prevent job-log assertions from running.
 	EngineSpecific json.RawMessage `json:"engine_specific"`

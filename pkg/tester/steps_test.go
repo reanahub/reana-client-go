@@ -49,9 +49,7 @@ func TestHumanReadableToBytesRejectsInvalidValues(t *testing.T) {
 func TestLogsContainStructuredEngineDataAndJobOutput(t *testing.T) {
 	logs := WorkflowLogs{
 		EngineSpecific: json.RawMessage(`{"dag":{"nodes":[]}}`),
-		JobLogs: map[string]JobLog{
-			"1": {Logs: "job output"},
-		},
+		JobLogs:        []JobLog{{Logs: "job output"}, {}},
 	}
 	if !strings.Contains(engineSpecificText(logs.EngineSpecific), `"dag"`) {
 		t.Error("engine-specific JSON was not rendered")
@@ -64,6 +62,22 @@ func TestLogsContainStructuredEngineDataAndJobOutput(t *testing.T) {
 	}
 	if logsContain(logs, "missing") {
 		t.Error("unexpected log content was found")
+	}
+}
+
+func TestEngineSpecificTextMatchesPythonClient(t *testing.T) {
+	for content, want := range map[string]string{
+		"":     "",
+		"null": "",
+		"{}":   "",
+		`{ "dag" : { "nodes" : ["a,b: \"c\"", 1] , "n" : 12345678901234567890 } }`: `{"dag": {"nodes": ["a,b: \"c\"", 1], "n": 12345678901234567890}}`,
+		`"engine output"`:                  `"engine output"`,
+		`{"nodes": ["r\u00e9co", "a\\b"]}`: `{"nodes": ["réco", "a\\b"]}`,
+	} {
+		got := engineSpecificText(json.RawMessage(content))
+		if got != want {
+			t.Errorf("engineSpecificText(%q) = %q, want %q", content, got, want)
+		}
 	}
 }
 
@@ -201,27 +215,36 @@ func (f *reasonFetcher) Logs(_ string, steps []string) (WorkflowLogs, error) {
 	f.calls++
 	logs := WorkflowLogs{
 		WorkflowLogs: "This is the workflow engine log output.",
-		JobLogs: map[string]JobLog{
-			"job-id-1": {
+		JobLogs: []JobLog{
+			{
+				ID:         "job-id-1",
 				JobName:    "job-name-1",
 				Logs:       "Job logs of the job 1",
 				StartedAt:  "2018-10-29T12:51:04",
 				FinishedAt: "2018-10-29T12:51:37",
 			},
-			"job-id-2": {
+			{
+				ID:         "job-id-2",
 				JobName:    "job-name-2",
 				Logs:       "Job logs of the job 2",
 				StartedAt:  "2018-10-29T12:51:38",
 				FinishedAt: "2018-10-29T12:55:01",
 			},
+			{
+				ID:        "job-id-3",
+				JobName:   "job-name-3",
+				StartedAt: "2018-10-29T12:55:02",
+			},
 		},
 	}
 	if len(steps) > 0 {
-		for id, job := range logs.JobLogs {
-			if job.JobName != steps[0] {
-				delete(logs.JobLogs, id)
+		var jobs []JobLog
+		for _, job := range logs.JobLogs {
+			if job.JobName == steps[0] {
+				jobs = append(jobs, job)
 			}
 		}
+		logs.JobLogs = jobs
 	}
 	return logs, nil
 }
@@ -388,6 +411,24 @@ func TestFailedStepReasons(t *testing.T) {
 				"n_minutes": "5",
 			},
 			want: `No job was found for the step "missing".`,
+		},
+		{
+			name:    "step duration of an unfinished step",
+			handler: assertStepDuration,
+			arguments: map[string]string{
+				"step_name": "job-name-3",
+				"n_minutes": "5",
+			},
+			want: `The step "job-name-3" has not finished.`,
+		},
+		{
+			name:    "step logs of a job without logs",
+			handler: assertStepLogsContain,
+			arguments: map[string]string{
+				"step_name": "job-name-3",
+				"content":   "job",
+			},
+			want: `The job logs for the step "job-name-3" do not contain "job".`,
 		},
 		{
 			name:    "step duration limit",
