@@ -27,9 +27,10 @@ import (
 const diffDesc = `
 Show diff between two workflows.
 
-The ` + "``diff``" + ` command allows to compare two workflows, the workflow_a and
-workflow_b, which must be provided as arguments. The output will show the
-difference in workflow run parameters, the generated files, the logs, etc.
+The ` + "``diff``" + ` command compares two workflow runs, workflow_a and workflow_b,
+given as arguments. The output shows the differences in their REANA
+specifications, including the input parameters given when starting them,
+and in the files of their workspaces.
 
 As ` + "``diff``" + ` does, the command exits with 0 when the workflows do not differ,
 with 1 when they differ, and with 2 on errors. It also exits with 2 when the
@@ -83,8 +84,7 @@ func newDiffCmd() *cobra.Command {
 		"brief",
 		"q",
 		false,
-		`If not set, differences in the contents of the
-files in the two workspaces are shown.`,
+		"Show only which workspace files differ, without their line differences.",
 	)
 	f.IntVarP(
 		&o.unified,
@@ -124,7 +124,12 @@ func (o *diffOptions) run(cmd *cobra.Command) error {
 		return err
 	}
 
-	differ, complete := displayDiffPayload(cmd, diffResp.Payload)
+	differ, complete := displayDiffPayload(
+		cmd,
+		diffResp.Payload,
+		o.workflowA,
+		o.workflowB,
+	)
 	if differ || !complete {
 		// Cobra skips PersistentPostRunE when RunE returns an error, so stop
 		// the profiler of the successful comparison here.
@@ -158,35 +163,47 @@ func workspaceWarnings(p *operations.GetWorkflowDiffOKBody) []string {
 func displayDiffPayload(
 	cmd *cobra.Command,
 	p *operations.GetWorkflowDiffOKBody,
+	workflowA, workflowB string,
 ) (bool, bool) {
-	differ := false
-	if len(p.ReanaSpecification) != 0 {
-		equalSpecification := true
-		for _, section := range diffSections(p.ReanaSpecification) {
-			lines := p.ReanaSpecification[section]
-			if len(lines) == 0 {
-				continue
-			}
-			equalSpecification = false
-			differ = true
-			if section == "workflow" {
-				section = "specification"
-			}
-			displayer.WriteMessage(
-				"Differences in workflow "+section,
-				displayer.Info,
-				false,
-				cmd.OutOrStdout(),
-			)
-			printDiff(lines, cmd.OutOrStdout())
-		}
-		if equalSpecification {
-			cmd.Println("No differences in REANA specifications.")
+	specificationDiffers := false
+	for _, lines := range p.ReanaSpecification {
+		if len(lines) != 0 {
+			specificationDiffers = true
 		}
 	}
+	workspaceDiffers := p.WorkspaceListing != nil && *p.WorkspaceListing != ""
+	warnings := workspaceWarnings(p)
 
-	if p.WorkspaceListing != nil && *p.WorkspaceListing != "" {
-		differ = true
+	switch {
+	case !specificationDiffers && !workspaceDiffers && len(warnings) == 0:
+		cmd.Printf(
+			"Workflow runs %s and %s have identical specifications and "+
+				"workspaces.\n",
+			workflowA,
+			workflowB,
+		)
+	case len(p.ReanaSpecification) != 0 && !specificationDiffers:
+		cmd.Println("No differences in REANA specifications.")
+	}
+
+	for _, section := range diffSections(p.ReanaSpecification) {
+		lines := p.ReanaSpecification[section]
+		if len(lines) == 0 {
+			continue
+		}
+		if section == "workflow" {
+			section = "specification"
+		}
+		displayer.WriteMessage(
+			"Differences in workflow "+section,
+			displayer.Info,
+			false,
+			cmd.OutOrStdout(),
+		)
+		printDiff(lines, cmd.OutOrStdout())
+	}
+
+	if workspaceDiffers {
 		if len(p.ReanaSpecification) != 0 {
 			cmd.Println() // Separate the workspace section
 		}
@@ -205,7 +222,6 @@ func displayDiffPayload(
 		printDiff(workspaceDiff, cmd.OutOrStdout())
 	}
 
-	warnings := workspaceWarnings(p)
 	for _, warning := range warnings {
 		displayer.WriteMessage(
 			warning,
@@ -214,7 +230,7 @@ func displayDiffPayload(
 			cmd.ErrOrStderr(),
 		)
 	}
-	return differ, len(warnings) == 0
+	return specificationDiffers || workspaceDiffers, len(warnings) == 0
 }
 
 // diffSections returns the sections of a specification diff in the order of

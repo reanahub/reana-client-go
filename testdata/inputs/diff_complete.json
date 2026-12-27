@@ -1,19 +1,19 @@
 {
   "reana_specification": {
-    "version": ["@@ -1 +1 @@\n", "- v0.1", "+ v0.2"],
+    "version": ["@@ -1 +1 @@", "- v0.1", "+ v0.2"],
     "inputs": [
-      "@@ -1 +2 @@\n",
+      "@@ -1 +2 @@",
       "- removed input",
       "+ added input",
       "+ more input"
     ],
     "outputs": [
-      "@@ -2 +1 @@\n",
+      "@@ -2 +1 @@",
       "- removed output",
       "- more output",
       "+ added output"
     ],
-    "workflow": ["@@ +1 @@\n", "+ added specs"]
+    "workflow": ["@@ +1 @@", "+ added specs"]
   },
   "workspace_listing": "Only in my_workflow_a: test.yaml\n",
   "workspace_warnings": []

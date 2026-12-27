@@ -64,7 +64,7 @@ type GetWorkflowDiffParams struct {
 
 	/* Brief.
 
-	   Optional flag. If set, file contents are examined.
+	   Optional flag. If set, only say which workspace files differ, without their line differences.
 	*/
 	Brief *bool
 

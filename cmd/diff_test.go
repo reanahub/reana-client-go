@@ -51,8 +51,9 @@ func TestDiff(t *testing.T) {
 				"Differences in workflow specification", "@@ +1 @@", "+ added specs",
 				"Differences in workflow workspace", "Only in my_workflow_a: test.yaml",
 			},
-			wantError:   true,
-			wantErrorIs: config.ErrEmpty,
+			expectedStdout: []string{"@@ -1 +2 @@\n- removed input\n"},
+			wantError:      true,
+			wantErrorIs:    config.ErrEmpty,
 		},
 		"same specification": {
 			serverResponses: map[string]ServerResponse{
@@ -138,9 +139,11 @@ func TestDiff(t *testing.T) {
 			},
 			args: []string{"-u", "10", workflowA, workflowB},
 			expected: []string{
-				"No differences in REANA specifications",
+				"Workflow runs my_workflow_a and my_workflow_b have identical " +
+					"specifications and workspaces.",
 			},
 			unwanted: []string{
+				"No differences in REANA specifications",
 				"Differences in workflow workspace",
 			},
 		},
@@ -156,9 +159,11 @@ func TestDiff(t *testing.T) {
 			},
 			args: []string{"-U", "10", workflowA, workflowB},
 			expected: []string{
-				"No differences in REANA specifications",
+				"Workflow runs my_workflow_a and my_workflow_b have identical " +
+					"specifications and workspaces.",
 			},
 			unwanted: []string{
+				"No differences in REANA specifications",
 				"Differences in workflow workspace",
 			},
 		},
@@ -270,7 +275,7 @@ func TestDiffKeepsEmptyWorkspaceLines(t *testing.T) {
 	listing := "first\n\nsecond\n"
 	displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
 		WorkspaceListing: &listing,
-	})
+	}, "wf.1", "wf.2")
 	expected := "==> Differences in workflow workspace\nfirst\n\nsecond\n"
 	if out.String() != expected {
 		t.Errorf("Expected %q, got %q", expected, out.String())
@@ -307,7 +312,7 @@ func TestDiffSectionOrder(t *testing.T) {
 			"version":  {"+ v0.2"},
 		},
 		WorkspaceListing: &listing,
-	})
+	}, "wf.1", "wf.2")
 	if !differ {
 		t.Errorf("Expected differences to be reported")
 	}
@@ -377,7 +382,13 @@ func TestDiffSeparatesSectionsWithOneEmptyLine(t *testing.T) {
 	}{
 		"identical": {
 			specification: map[string][]string{"inputs": {}},
-			expected:      "No differences in REANA specifications.\n",
+			expected: "Workflow runs wf.1 and wf.2 have identical specifications " +
+				"and workspaces.\n",
+		},
+		"no sections": {
+			specification: map[string][]string{},
+			expected: "Workflow runs wf.1 and wf.2 have identical specifications " +
+				"and workspaces.\n",
 		},
 		"specification only": {
 			specification: map[string][]string{"inputs": {"-a", "+b"}},
@@ -403,7 +414,7 @@ func TestDiffSeparatesSectionsWithOneEmptyLine(t *testing.T) {
 			displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
 				ReanaSpecification: test.specification,
 				WorkspaceListing:   &listing,
-			})
+			}, "wf.1", "wf.2")
 			if out.String() != test.expected {
 				t.Errorf("Expected %q, got %q", test.expected, out.String())
 			}
@@ -478,6 +489,8 @@ func TestDiffReportsIncompleteWorkspaceComparisons(t *testing.T) {
 					WorkspaceListing:  test.listing,
 					WorkspaceWarnings: test.warnings,
 				},
+				"wf.1",
+				"wf.2",
 			)
 			if complete != test.complete {
 				t.Errorf(
@@ -501,5 +514,29 @@ func TestDiffReportsIncompleteWorkspaceComparisons(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestDiffSummarisesOnlySpecificationsWhenIncomplete(t *testing.T) {
+	cmd := &cobra.Command{}
+	stdout := new(bytes.Buffer)
+	cmd.SetOut(stdout)
+	cmd.SetErr(new(bytes.Buffer))
+	listing := ""
+	displayDiffPayload(
+		cmd,
+		&operations.GetWorkflowDiffOKBody{
+			ReanaSpecification: map[string][]string{"inputs": {}},
+			WorkspaceListing:   &listing,
+			WorkspaceWarnings: []string{
+				"Cannot compare a and b: Permission denied.",
+			},
+		},
+		"wf.1",
+		"wf.2",
+	)
+	expected := "No differences in REANA specifications.\n"
+	if stdout.String() != expected {
+		t.Errorf("Expected %q, got %q", expected, stdout.String())
 	}
 }
