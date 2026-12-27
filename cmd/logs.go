@@ -497,32 +497,20 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 	if len(serviceNames) > 0 {
 		displayLogHeader(cmd, "Service logs")
 		for _, serviceName := range serviceNames {
-			displayer.PrintColorable(
-				fmt.Sprintf(
-					"%s Service: %s\n",
-					config.LeadingMark,
-					serviceName,
-				),
+			displayer.WriteMessage(
+				"Service: "+serviceName,
+				displayer.Info,
+				false,
 				cmd.OutOrStdout(),
-				text.Bold,
-				text.FgYellow,
 			)
 			for _, entry := range logs.ServiceLogs[serviceName] {
-				displayer.PrintColorable(
-					fmt.Sprintf(
-						"%s Component: %s\n",
-						config.LeadingMark,
-						entry.Component,
-					),
+				displayer.WriteDetail(
 					cmd.OutOrStdout(),
-					text.FgYellow,
+					"Component",
+					entry.Component,
 				)
 				if entry.Content != "" {
-					displayer.PrintColorable(
-						fmt.Sprintf("%s Logs:\n", config.LeadingMark),
-						cmd.OutOrStdout(),
-						text.FgYellow,
-					)
+					displayer.WriteDetail(cmd.OutOrStdout(), "Logs", "")
 					cmd.Println(entry.Content)
 				} else {
 					msg := fmt.Sprintf(
@@ -574,36 +562,29 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 			if jobItem.JobName != "" {
 				jobNameOrId = jobItem.JobName
 			}
-			displayer.PrintColorable(
-				fmt.Sprintf("%s Step: %s\n", config.LeadingMark, jobNameOrId),
+			displayer.WriteMessage(
+				"Step: "+jobNameOrId,
+				displayer.Info,
+				false,
 				cmd.OutOrStdout(),
-				text.Bold,
-				displayer.JobStatusToColor[jobItem.Status],
 			)
 
-			displayLogItem(
-				cmd,
-				&jobItem.WorkflowUuid,
-				"Workflow ID",
-				jobItem.Status,
-			)
-			displayLogItem(cmd, &jobItem.ComputeBackend,
-				"Compute backend", jobItem.Status)
-			displayLogItem(cmd, &jobItem.BackendJobId, "Job ID", jobItem.Status)
-			displayLogItem(
-				cmd,
-				&jobItem.DockerImg,
-				"Docker image",
-				jobItem.Status,
-			)
-			displayLogItem(cmd, &jobItem.Cmd, "Command", jobItem.Status)
-			displayLogItem(cmd, &jobItem.Status, "Status", jobItem.Status)
-			displayLogItem(cmd, jobItem.StartedAt, "Started", jobItem.Status)
-			displayLogItem(cmd, jobItem.FinishedAt, "Finished", jobItem.Status)
+			displayLogItem(cmd, &jobItem.WorkflowUuid, "Workflow ID")
+			displayLogItem(cmd, &jobItem.ComputeBackend, "Compute backend")
+			displayLogItem(cmd, &jobItem.BackendJobId, "Job ID")
+			displayLogItem(cmd, &jobItem.DockerImg, "Docker image")
+			displayLogItem(cmd, &jobItem.Cmd, "Command")
+			if statusColor, ok := displayer.JobStatusToColor[jobItem.Status]; ok {
+				displayLogItem(cmd, &jobItem.Status, "Status", statusColor)
+			} else {
+				displayLogItem(cmd, &jobItem.Status, "Status")
+			}
+			displayLogItem(cmd, jobItem.StartedAt, "Started")
+			displayLogItem(cmd, jobItem.FinishedAt, "Finished")
 
 			if jobItem.Logs != "" {
-				logsItem := "\n" + jobItem.Logs // break line after title
-				displayLogItem(cmd, &logsItem, "Logs", jobItem.Status)
+				displayer.WriteDetail(cmd.OutOrStdout(), "Logs", "")
+				cmd.Println(jobItem.Logs)
 			} else {
 				msg := fmt.Sprintf("Step %s emitted no logs.", jobNameOrId)
 				// Part of the log report, so keep it on stdout.
@@ -618,26 +599,22 @@ func displayHumanFriendlyLogs(cmd *cobra.Command, logs logs, steps []string) {
 	}
 }
 
-// displayLogItem displays an optional log item if it is not nil or an empty string.
-// The title is displayed according to the color associated with the job's status.
-func displayLogItem(cmd *cobra.Command, item *string, title, status string) {
+// displayLogItem displays an optional detail of a job if it is not nil or an
+// empty string, with its value coloured with valueColors if given.
+func displayLogItem(
+	cmd *cobra.Command,
+	item *string,
+	title string,
+	valueColors ...text.Color,
+) {
 	if item == nil || *item == "" {
 		return
 	}
-	displayer.PrintColorable(
-		fmt.Sprintf("%s %s: ", config.LeadingMark, title),
-		cmd.OutOrStdout(),
-		displayer.JobStatusToColor[status],
-	)
-	cmd.Println(*item)
+	displayer.WriteDetail(cmd.OutOrStdout(), title, *item, valueColors...)
 }
 
 // displayLogHeader displays a header for a group of logs represented by title.
 func displayLogHeader(cmd *cobra.Command, title string) {
-	displayer.PrintColorable(
-		fmt.Sprintf("\n%s %s\n", config.LeadingMark, title),
-		cmd.OutOrStdout(),
-		text.Bold,
-		text.FgYellow,
-	)
+	cmd.Println()
+	displayer.WriteMessage(title, displayer.Info, false, cmd.OutOrStdout())
 }

@@ -9,12 +9,19 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/jedib0t/go-pretty/v6/text"
+	"github.com/reanahub/reana-client-go/pkg/displayer"
+	"github.com/spf13/cobra"
 
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/filterer"
@@ -531,5 +538,94 @@ func TestLogsJSONKeepsServerValues(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func logsWithFailedStep() logs {
+	engineLogs := "ENGINE LOG"
+	started, finished := "t0", "t1"
+	return logs{
+		WorkflowLogs: &engineLogs,
+		JobLogs: map[string]jobLogItem{
+			"1": {
+				WorkflowUuid:   "uuid",
+				JobName:        "fitdata",
+				ComputeBackend: "Kubernetes",
+				BackendJobId:   "reana-run-job-1",
+				DockerImg:      "img",
+				Cmd:            "echo hi",
+				Status:         "failed",
+				Logs:           "JOB LOG",
+				StartedAt:      &started,
+				FinishedAt:     &finished,
+			},
+		},
+		ServiceLogs: map[string][]serviceLogItem{
+			"dask-service": {{Component: "scheduler", Content: "SCHED LOG"}},
+		},
+	}
+}
+
+func TestDisplayHumanFriendlyLogsKeepsGrepLines(t *testing.T) {
+	cmd := &cobra.Command{}
+	out := new(bytes.Buffer)
+	cmd.SetOut(out)
+	displayHumanFriendlyLogs(cmd, logsWithFailedStep(), nil)
+
+	var lines []string
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(line, "==>") {
+			lines = append(lines, line)
+		}
+	}
+	expected := []string{
+		"==> Workflow engine logs",
+		"==> Service logs",
+		"==> Service: dask-service",
+		"==> Component: scheduler",
+		"==> Logs:",
+		"==> Job logs",
+		"==> Step: fitdata",
+		"==> Workflow ID: uuid",
+		"==> Compute backend: Kubernetes",
+		"==> Job ID: reana-run-job-1",
+		"==> Docker image: img",
+		"==> Command: echo hi",
+		"==> Status: failed",
+		"==> Started: t0",
+		"==> Finished: t1",
+		"==> Logs:",
+	}
+	if !slices.Equal(lines, expected) {
+		t.Errorf("Expected %q, got %q", expected, lines)
+	}
+}
+
+func TestDisplayHumanFriendlyLogsStylesHeadingsAndDetails(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	text.EnableColors()
+	savedIsTerminal := displayer.IsTerminal
+	displayer.IsTerminal = func(io.Writer) bool { return true }
+	t.Cleanup(func() { displayer.IsTerminal = savedIsTerminal })
+
+	cmd := &cobra.Command{}
+	out := new(bytes.Buffer)
+	cmd.SetOut(out)
+	displayHumanFriendlyLogs(cmd, logsWithFailedStep(), nil)
+
+	arrow := text.Colors{text.Bold, text.FgBlue}.Sprint("==>")
+	for _, expected := range []string{
+		arrow + " " + text.Bold.Sprint("Job logs") + "\n",
+		arrow + " " + text.Bold.Sprint("Step: fitdata") + "\n",
+		arrow + " " + text.Bold.Sprint("Command:") + " echo hi\n",
+		arrow + " " + text.Bold.Sprint("Status:") + " " +
+			text.FgRed.Sprint("failed") + "\n",
+	} {
+		if !strings.Contains(out.String(), expected) {
+			t.Errorf("Expected %q in %q", expected, out.String())
+		}
+	}
+	if strings.Contains(out.String(), text.FgYellow.EscapeSeq()) {
+		t.Errorf("Expected no yellow in %q", out.String())
 	}
 }

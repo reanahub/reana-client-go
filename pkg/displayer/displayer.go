@@ -195,6 +195,27 @@ func WriteMessage(
 	}
 }
 
+// WriteDetail writes a labelled detail of the results of a command, such as
+// "==> Status: finished": a blue arrow, a bold label and a regular value,
+// coloured with valueColors if given. An empty value writes the label alone.
+// Details start with the arrow, so that grep '^==>' lists them together with
+// the headings of a report.
+func WriteDetail(
+	out io.Writer,
+	label, value string,
+	valueColors ...text.Color,
+) {
+	line := Style(out, config.LeadingMark, text.Bold, Info.Color()) +
+		" " + Style(out, label+":", text.Bold)
+	if value != "" {
+		if len(valueColors) > 0 {
+			value = Style(out, value, valueColors...)
+		}
+		line += " " + value
+	}
+	fmt.Fprintln(out, line)
+}
+
 // PrintColorable prints a colorable string, according to the colorOptions provided.
 // Colours appear only on a terminal, as in Style.
 func PrintColorable(str string, out io.Writer, colorOptions ...text.Color) {

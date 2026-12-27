@@ -324,6 +324,50 @@ func (s *testStreams) OutOrStdout() io.Writer { return &s.out }
 
 func (s *testStreams) ErrOrStderr() io.Writer { return &s.err }
 
+func TestWriteDetail(t *testing.T) {
+	setTerminal(t, true)
+	arrow := text.Colors{text.Bold, text.FgBlue}.Sprint("==>")
+	tests := map[string]struct {
+		label, value string
+		valueColors  []text.Color
+		expected     string
+	}{
+		"value": {
+			label: "Command", value: "echo 1",
+			expected: arrow + " " + text.Bold.Sprint("Command:") + " echo 1\n",
+		},
+		"coloured value": {
+			label: "Status", value: "failed",
+			valueColors: []text.Color{text.FgRed},
+			expected: arrow + " " + text.Bold.Sprint("Status:") + " " +
+				text.FgRed.Sprint("failed") + "\n",
+		},
+		"label alone": {
+			label:    "Logs",
+			expected: arrow + " " + text.Bold.Sprint("Logs:") + "\n",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			buf := new(bytes.Buffer)
+			WriteDetail(buf, test.label, test.value, test.valueColors...)
+			if buf.String() != test.expected {
+				t.Errorf("Expected %q, got %q", test.expected, buf.String())
+			}
+		})
+	}
+
+	setTerminal(t, false)
+	buf := new(bytes.Buffer)
+	WriteDetail(buf, "Status", "failed", text.FgRed)
+	if buf.String() != "==> Status: failed\n" {
+		t.Errorf(
+			"Expected plain detail outside a terminal, got %q",
+			buf.String(),
+		)
+	}
+}
+
 func TestPrintColorable(t *testing.T) {
 	enableColours(t)
 	tests := map[string]struct {

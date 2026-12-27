@@ -285,3 +285,45 @@ func TestDiffSectionOrder(t *testing.T) {
 		t.Errorf("Expected headings %q, got %q", expected, headings)
 	}
 }
+
+func TestDiffSeparatesSectionsWithOneEmptyLine(t *testing.T) {
+	tests := map[string]struct {
+		specification map[string][]string
+		listing       string
+		expected      string
+	}{
+		"identical": {
+			specification: map[string][]string{"inputs": {}},
+			expected:      "No differences in REANA specifications.\n",
+		},
+		"specification only": {
+			specification: map[string][]string{"inputs": {"-a", "+b"}},
+			expected:      "==> Differences in workflow inputs\n-a\n+b\n",
+		},
+		"both sections": {
+			specification: map[string][]string{"inputs": {"-a", "+b"}},
+			listing:       "Only in wf.1: code\n",
+			expected: "==> Differences in workflow inputs\n-a\n+b\n\n" +
+				"==> Differences in workflow workspace\nOnly in wf.1: code\n",
+		},
+		"workspace only": {
+			listing:  "Only in wf.1: code\n",
+			expected: "==> Differences in workflow workspace\nOnly in wf.1: code\n",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			cmd := &cobra.Command{}
+			out := new(bytes.Buffer)
+			cmd.SetOut(out)
+			listing := test.listing
+			displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
+				ReanaSpecification: test.specification,
+				WorkspaceListing:   &listing,
+			})
+			if out.String() != test.expected {
+				t.Errorf("Expected %q, got %q", test.expected, out.String())
+			}
+		})
+	}
+}

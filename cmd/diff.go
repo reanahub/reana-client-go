@@ -16,7 +16,6 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
-	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	"github.com/jedib0t/go-pretty/v6/text"
@@ -139,47 +138,34 @@ func displayDiffPayload(
 			if section == "workflow" {
 				section = "specification"
 			}
-			displayer.PrintColorable(
-				fmt.Sprintf(
-					"%s Differences in workflow %s\n",
-					config.LeadingMark,
-					section,
-				),
+			displayer.WriteMessage(
+				"Differences in workflow "+section,
+				displayer.Info,
+				false,
 				cmd.OutOrStdout(),
-				text.FgYellow,
-				text.Bold,
 			)
 			printDiff(lines, cmd.OutOrStdout())
 		}
 		if equalSpecification {
-			displayer.PrintColorable(
-				fmt.Sprintf(
-					"%s No differences in REANA specifications.\n",
-					config.LeadingMark,
-				),
-				cmd.OutOrStdout(),
-				text.FgYellow,
-				text.Bold,
-			)
+			cmd.Println("No differences in REANA specifications.")
 		}
-		cmd.Println() // Separation line
 	}
 
 	if p.WorkspaceListing != nil && *p.WorkspaceListing != "" {
+		if len(p.ReanaSpecification) != 0 {
+			cmd.Println() // Separate the workspace section
+		}
 		// Keep empty lines, dropping only the end of the last line.
 		workspaceDiff := strings.Split(
 			strings.TrimSuffix(*p.WorkspaceListing, "\n"),
 			"\n",
 		)
 
-		displayer.PrintColorable(
-			fmt.Sprintf(
-				"%s Differences in workflow workspace\n",
-				config.LeadingMark,
-			),
+		displayer.WriteMessage(
+			"Differences in workflow workspace",
+			displayer.Info,
+			false,
 			cmd.OutOrStdout(),
-			text.FgYellow,
-			text.Bold,
 		)
 		printDiff(workspaceDiff, cmd.OutOrStdout())
 	}
