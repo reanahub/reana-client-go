@@ -1,4 +1,9 @@
 {
-  "reana_specification": "{\"version\": [],\"inputs\": [],\"outputs\": [],\"specification\": []}",
-  "workspace_listing": "\"Only in my_workflow_a: test.yaml\""
+  "reana_specification": {
+    "version": [],
+    "inputs": [],
+    "outputs": [],
+    "workflow": []
+  },
+  "workspace_listing": "Only in my_workflow_a: test.yaml\n"
 }

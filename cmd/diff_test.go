@@ -12,10 +12,15 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
+	"github.com/spf13/cobra"
 
 	"github.com/jedib0t/go-pretty/v6/text"
 )
@@ -204,5 +209,41 @@ func TestPrintDiff(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDiffSectionOrder(t *testing.T) {
+	cmd := &cobra.Command{}
+	out := new(bytes.Buffer)
+	cmd.SetOut(out)
+	listing := ""
+	err := displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
+		ReanaSpecification: map[string][]string{
+			"workflow": {"+ added specs"},
+			"outputs":  {},
+			"zeta":     {"- 1", "+ 2"},
+			"inputs":   {"- removed input"},
+			"version":  {"+ v0.2"},
+		},
+		WorkspaceListing: &listing,
+	})
+	if err != nil {
+		t.Fatalf("Got unexpected error '%s'", err.Error())
+	}
+
+	var headings []string
+	for _, line := range datautils.SplitLinesNoEmpty(out.String()) {
+		if strings.HasPrefix(line, config.LeadingMark) {
+			headings = append(headings, line)
+		}
+	}
+	expected := []string{
+		"==> Differences in workflow inputs",
+		"==> Differences in workflow version",
+		"==> Differences in workflow zeta",
+		"==> Differences in workflow specification",
+	}
+	if !slices.Equal(headings, expected) {
+		t.Errorf("Expected headings %q, got %q", expected, headings)
 	}
 }

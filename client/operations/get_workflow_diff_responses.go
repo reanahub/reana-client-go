@@ -12,9 +12,11 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/go-openapi/errors"
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag"
+	"github.com/go-openapi/validate"
 )
 
 // GetWorkflowDiffReader is a Reader for the GetWorkflowDiff structure.
@@ -80,7 +82,7 @@ func NewGetWorkflowDiffOK() *GetWorkflowDiffOK {
 /*
 GetWorkflowDiffOK describes a response with status code 200, with default header values.
 
-Request succeeded. Info about a workflow, including the status is returned.
+Request succeeded. The differences between the two workflows are returned.
 */
 type GetWorkflowDiffOK struct {
 	Payload *GetWorkflowDiffOKBody
@@ -692,15 +694,48 @@ swagger:model GetWorkflowDiffOKBody
 */
 type GetWorkflowDiffOKBody struct {
 
-	// reana specification
-	ReanaSpecification string `json:"reana_specification,omitempty"`
+	// Differences for each section of the REANA specification, as lines of a unified diff. A section without differences has an empty list.
+	// Required: true
+	ReanaSpecification map[string][]string `json:"reana_specification"`
 
-	// workspace listing
-	WorkspaceListing string `json:"workspace_listing,omitempty"`
+	// Differences between the two workspaces, as the text of a recursive diff. Empty when there are no differences.
+	// Required: true
+	WorkspaceListing *string `json:"workspace_listing"`
 }
 
 // Validate validates this get workflow diff o k body
 func (o *GetWorkflowDiffOKBody) Validate(formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.validateReanaSpecification(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateWorkspaceListing(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *GetWorkflowDiffOKBody) validateReanaSpecification(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowDiffOK"+"."+"reana_specification", "body", o.ReanaSpecification); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowDiffOKBody) validateWorkspaceListing(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowDiffOK"+"."+"workspace_listing", "body", o.WorkspaceListing); err != nil {
+		return err
+	}
+
 	return nil
 }
 

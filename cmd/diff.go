@@ -9,17 +9,16 @@ under the terms of the MIT License; see LICENSE file for more details.
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
-
-	"github.com/iancoleman/orderedmap"
 
 	"github.com/jedib0t/go-pretty/v6/text"
 
@@ -130,56 +129,28 @@ func displayDiffPayload(
 	cmd *cobra.Command,
 	p *operations.GetWorkflowDiffOKBody,
 ) error {
-	if p.ReanaSpecification != "" {
-		specificationDiff := orderedmap.New()
-		err := json.Unmarshal([]byte(p.ReanaSpecification), &specificationDiff)
-		if err != nil {
-			return err
-		}
-
-		// Rename section workflow to specification
-		val, hasWorkflow := specificationDiff.Get("workflow")
-		if hasWorkflow {
-			specificationDiff.Set("specification", val)
-			specificationDiff.Delete("workflow")
-		}
+	if len(p.ReanaSpecification) != 0 {
 		equalSpecification := true
-		for _, section := range specificationDiff.Keys() {
-			// Convert diff to a slice of strings
-			sectionDiffs, _ := specificationDiff.Get(section)
-			linesInterface, ok := sectionDiffs.([]any)
-			if !ok {
-				return fmt.Errorf(
-					"expected diff to be an array, got %v",
-					sectionDiffs,
-				)
+		for _, section := range diffSections(p.ReanaSpecification) {
+			lines := p.ReanaSpecification[section]
+			if len(lines) == 0 {
+				continue
 			}
-			lines := make([]string, 0, len(linesInterface))
-			for _, line := range linesInterface {
-				lineString, ok := line.(string)
-				if !ok {
-					return fmt.Errorf(
-						"expected diff line to be a string, got %v",
-						line,
-					)
-				}
-				lines = append(lines, lineString)
+			equalSpecification = false
+			if section == "workflow" {
+				section = "specification"
 			}
-
-			if len(lines) != 0 {
-				equalSpecification = false
-				displayer.PrintColorable(
-					fmt.Sprintf(
-						"%s Differences in workflow %s\n",
-						config.LeadingMark,
-						section,
-					),
-					cmd.OutOrStdout(),
-					text.FgYellow,
-					text.Bold,
-				)
-				printDiff(lines, cmd.OutOrStdout())
-			}
+			displayer.PrintColorable(
+				fmt.Sprintf(
+					"%s Differences in workflow %s\n",
+					config.LeadingMark,
+					section,
+				),
+				cmd.OutOrStdout(),
+				text.FgYellow,
+				text.Bold,
+			)
+			printDiff(lines, cmd.OutOrStdout())
 		}
 		if equalSpecification {
 			displayer.PrintColorable(
@@ -195,13 +166,8 @@ func displayDiffPayload(
 		cmd.Println() // Separation line
 	}
 
-	var workspaceDiffRaw string
-	err := json.Unmarshal([]byte(p.WorkspaceListing), &workspaceDiffRaw)
-	if err != nil {
-		return err
-	}
-	if workspaceDiffRaw != "" {
-		workspaceDiff := datautils.SplitLinesNoEmpty(workspaceDiffRaw)
+	if p.WorkspaceListing != nil && *p.WorkspaceListing != "" {
+		workspaceDiff := datautils.SplitLinesNoEmpty(*p.WorkspaceListing)
 
 		displayer.PrintColorable(
 			fmt.Sprintf(
@@ -216,6 +182,25 @@ func displayDiffPayload(
 	}
 
 	return nil
+}
+
+// diffSections returns the sections of a specification diff in the order of
+// display: alphabetically, with the workflow section last.
+func diffSections(specificationDiff map[string][]string) []string {
+	sections := make([]string, 0, len(specificationDiff))
+	for section := range specificationDiff {
+		sections = append(sections, section)
+	}
+	slices.SortFunc(sections, func(a, b string) int {
+		if (a == "workflow") != (b == "workflow") {
+			if a == "workflow" {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(a, b)
+	})
+	return sections
 }
 
 func printDiff(lines []string, out io.Writer) {

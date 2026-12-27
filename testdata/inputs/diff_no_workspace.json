@@ -1,4 +1,9 @@
 {
-  "reana_specification": "{\"version\": [],\"inputs\": [],\"outputs\": [],\"specification\": []}",
-  "workspace_listing": "\"\""
+  "reana_specification": {
+    "version": [],
+    "inputs": [],
+    "outputs": [],
+    "workflow": []
+  },
+  "workspace_listing": ""
 }

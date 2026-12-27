@@ -13,7 +13,6 @@ require (
 	github.com/go-openapi/swag v0.29.2
 	github.com/go-openapi/validate v1.0.3
 	github.com/google/uuid v1.6.0
-	github.com/iancoleman/orderedmap v0.3.0
 	github.com/jedib0t/go-pretty/v6 v6.9.3
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
