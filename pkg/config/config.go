@@ -90,5 +90,10 @@ var CheckInterval = 5
 // Useful when the command already prints the errors occurred.
 var ErrEmpty = errors.New("")
 
+// ErrIncompleteComparison Error returned by diff, without being displayed to
+// the user, when the workspaces cannot be compared completely. The command
+// shows the reasons as warnings and exits with 2.
+var ErrIncompleteComparison = errors.New("")
+
 // StdoutChar used to refer to the standard output.
 var StdoutChar = "-"

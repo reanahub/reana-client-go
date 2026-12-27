@@ -698,9 +698,13 @@ type GetWorkflowDiffOKBody struct {
 	// Required: true
 	ReanaSpecification map[string][]string `json:"reana_specification"`
 
-	// Differences between the two workspaces, as the text of a recursive diff. Empty when there are no differences.
+	// Differences between the two workspaces, as the text of a recursive diff. Empty when there are no differences. Null when the workspaces cannot be compared at all, for example when a workspace does not exist.
 	// Required: true
 	WorkspaceListing *string `json:"workspace_listing"`
+
+	// Reasons why the workspace comparison is incomplete, such as entries that cannot be read or limits that end the comparison. Empty if and only if the workspace comparison is complete. Every warning means an incomplete comparison.
+	// Required: true
+	WorkspaceWarnings []string `json:"workspace_warnings"`
 }
 
 // Validate validates this get workflow diff o k body
@@ -712,6 +716,10 @@ func (o *GetWorkflowDiffOKBody) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := o.validateWorkspaceListing(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateWorkspaceWarnings(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -733,6 +741,15 @@ func (o *GetWorkflowDiffOKBody) validateReanaSpecification(formats strfmt.Regist
 func (o *GetWorkflowDiffOKBody) validateWorkspaceListing(formats strfmt.Registry) error {
 
 	if err := validate.Required("getWorkflowDiffOK"+"."+"workspace_listing", "body", o.WorkspaceListing); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowDiffOKBody) validateWorkspaceWarnings(formats strfmt.Registry) error {
+
+	if err := validate.Required("getWorkflowDiffOK"+"."+"workspace_warnings", "body", o.WorkspaceWarnings); err != nil {
 		return err
 	}
 

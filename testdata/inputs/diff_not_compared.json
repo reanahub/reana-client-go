@@ -1,0 +1,10 @@
+{
+  "reana_specification": {
+    "version": [],
+    "inputs": ["- removed input", "+ added input"],
+    "outputs": [],
+    "workflow": []
+  },
+  "workspace_listing": null,
+  "workspace_warnings": ["Workspace of my_workflow_b does not exist."]
+}

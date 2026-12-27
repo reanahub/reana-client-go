@@ -11,6 +11,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -77,8 +78,10 @@ type TestCmdParams struct {
 	expectedStdout []string
 	expectedStderr []string
 	wantError      bool
-	serverURL      string
-	responseDelay  time.Duration
+	// wantErrorIs, if set, must match the returned error with errors.Is.
+	wantErrorIs   error
+	serverURL     string
+	responseDelay time.Duration
 }
 
 type ServerResponse struct {
@@ -228,6 +231,9 @@ func testCmdRun(t *testing.T, p TestCmdParams) {
 	}
 	if p.wantError && err == nil {
 		t.Fatalf("Expected error, instead got '%s'", output)
+	}
+	if p.wantErrorIs != nil && !errors.Is(err, p.wantErrorIs) {
+		t.Errorf("Expected error %v, got %v", p.wantErrorIs, err)
 	}
 
 	for _, test := range p.expected {

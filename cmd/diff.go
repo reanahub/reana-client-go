@@ -32,7 +32,9 @@ workflow_b, which must be provided as arguments. The output will show the
 difference in workflow run parameters, the generated files, the logs, etc.
 
 As ` + "``diff``" + ` does, the command exits with 0 when the workflows do not differ,
-with 1 when they differ, and with 2 on errors.
+with 1 when they differ, and with 2 on errors. It also exits with 2 when the
+workspaces cannot be compared completely, after showing the differences
+found and the reasons as warnings.
 
 Examples:
 
@@ -122,24 +124,41 @@ func (o *diffOptions) run(cmd *cobra.Command) error {
 		return err
 	}
 
-	if displayDiffPayload(cmd, diffResp.Payload) {
+	differ, complete := displayDiffPayload(cmd, diffResp.Payload)
+	if differ || !complete {
 		// Cobra skips PersistentPostRunE when RunE returns an error, so stop
 		// the profiler of the successful comparison here.
 		if err := stopProfiler(); err != nil {
 			return err
 		}
+	}
+	if !complete {
+		// Exit with 2, without a message, after the warnings.
+		return config.ErrIncompleteComparison
+	}
+	if differ {
 		// Exit with 1, without a message.
 		return config.ErrEmpty
 	}
 	return nil
 }
 
-// displayDiffPayload displays the differences between two workflows and
-// reports whether there are any.
+// workspaceWarnings returns why the workspace comparison of a diff reply is
+// incomplete.
+func workspaceWarnings(p *operations.GetWorkflowDiffOKBody) []string {
+	if p.WorkspaceListing == nil && len(p.WorkspaceWarnings) == 0 {
+		return []string{"The workspaces could not be compared."}
+	}
+	return p.WorkspaceWarnings
+}
+
+// displayDiffPayload shows the differences on the standard output and the
+// reasons for an incomplete workspace comparison as warnings. It returns
+// whether the workflows differ and whether the comparison is complete.
 func displayDiffPayload(
 	cmd *cobra.Command,
 	p *operations.GetWorkflowDiffOKBody,
-) bool {
+) (bool, bool) {
 	differ := false
 	if len(p.ReanaSpecification) != 0 {
 		equalSpecification := true
@@ -186,7 +205,16 @@ func displayDiffPayload(
 		printDiff(workspaceDiff, cmd.OutOrStdout())
 	}
 
-	return differ
+	warnings := workspaceWarnings(p)
+	for _, warning := range warnings {
+		displayer.WriteMessage(
+			warning,
+			displayer.Warning,
+			false,
+			cmd.ErrOrStderr(),
+		)
+	}
+	return differ, len(warnings) == 0
 }
 
 // diffSections returns the sections of a specification diff in the order of

@@ -51,7 +51,8 @@ func TestDiff(t *testing.T) {
 				"Differences in workflow specification", "@@ +1 @@", "+ added specs",
 				"Differences in workflow workspace", "Only in my_workflow_a: test.yaml",
 			},
-			wantError: true,
+			wantError:   true,
+			wantErrorIs: config.ErrEmpty,
 		},
 		"same specification": {
 			serverResponses: map[string]ServerResponse{
@@ -88,6 +89,42 @@ func TestDiff(t *testing.T) {
 				"Differences in workflow specification", "Differences in workflow outputs",
 			},
 			wantError: true,
+		},
+		"incomplete workspace comparison": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(diffPathTemplate, workflowA, workflowB): {
+					statusCode:   http.StatusOK,
+					responseFile: "diff_incomplete.json",
+				},
+			},
+			args: []string{workflowA, workflowB},
+			expectedStdout: []string{
+				"No differences in REANA specifications",
+				"Differences in workflow workspace", "Only in my_workflow_a: test.yaml",
+			},
+			expectedStderr: []string{
+				"Cannot compare my_workflow_a/a and my_workflow_b/a: Permission denied.",
+			},
+			wantError:   true,
+			wantErrorIs: config.ErrIncompleteComparison,
+		},
+		"workspaces not compared": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(diffPathTemplate, workflowA, workflowB): {
+					statusCode:   http.StatusOK,
+					responseFile: "diff_not_compared.json",
+				},
+			},
+			args: []string{workflowA, workflowB},
+			expectedStdout: []string{
+				"Differences in workflow inputs", "- removed input", "+ added input",
+			},
+			expectedStderr: []string{
+				"Workspace of my_workflow_b does not exist.",
+			},
+			unwanted:    []string{"Differences in workflow workspace"},
+			wantError:   true,
+			wantErrorIs: config.ErrIncompleteComparison,
 		},
 		"lowercase unified shorthand": {
 			serverResponses: map[string]ServerResponse{
@@ -261,7 +298,7 @@ func TestDiffSectionOrder(t *testing.T) {
 	out := new(bytes.Buffer)
 	cmd.SetOut(out)
 	listing := ""
-	differ := displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
+	differ, _ := displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
 		ReanaSpecification: map[string][]string{
 			"workflow": {"+ added specs"},
 			"outputs":  {},
@@ -303,6 +340,7 @@ func TestDiffExitStatus(t *testing.T) {
 		expected int
 	}{
 		"differences": {config.ErrEmpty, 1},
+		"incomplete":  {config.ErrIncompleteComparison, 2},
 		"error":       {fmt.Errorf("workflow b does not exist"), 2},
 		"usage error": {validator.NewUsageError(fmt.Errorf("bad flag")), 2},
 	}
@@ -403,5 +441,65 @@ func TestDiffWritesProfileWhenWorkflowsDiffer(t *testing.T) {
 	})
 	if _, err := os.Stat(fmt.Sprintf(profileOutputFormat, "heap")); err != nil {
 		t.Errorf("Expected a heap profile: %v", err)
+	}
+}
+
+func TestDiffReportsIncompleteWorkspaceComparisons(t *testing.T) {
+	listing := "Only in wf.1: code\n"
+	tests := map[string]struct {
+		listing  *string
+		warnings []string
+		complete bool
+		stderr   string
+	}{
+		"complete": {listing: &listing, warnings: []string{}, complete: true},
+		"incomplete": {
+			listing:  &listing,
+			warnings: []string{"A further 2 warnings were omitted."},
+			stderr:   "A further 2 warnings were omitted.",
+		},
+		"not compared": {
+			warnings: []string{"Workspace of wf.2 does not exist."},
+			stderr:   "Workspace of wf.2 does not exist.",
+		},
+		"not compared without warnings": {
+			stderr: "The workspaces could not be compared.",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			cmd := &cobra.Command{}
+			stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
+			cmd.SetOut(stdout)
+			cmd.SetErr(stderr)
+			_, complete := displayDiffPayload(
+				cmd,
+				&operations.GetWorkflowDiffOKBody{
+					WorkspaceListing:  test.listing,
+					WorkspaceWarnings: test.warnings,
+				},
+			)
+			if complete != test.complete {
+				t.Errorf(
+					"Expected complete %t, got %t",
+					test.complete,
+					complete,
+				)
+			}
+			if !strings.Contains(stderr.String(), test.stderr) {
+				t.Errorf(
+					"Expected %q in stderr, got %q",
+					test.stderr,
+					stderr.String(),
+				)
+			}
+			if test.stderr != "" &&
+				strings.Contains(stdout.String(), test.stderr) {
+				t.Errorf(
+					"Expected no warnings in stdout, got %q",
+					stdout.String(),
+				)
+			}
+		})
 	}
 }

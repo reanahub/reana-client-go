@@ -32,7 +32,7 @@ func main() {
 		exitCode := cmd.ExitCode(rootCmd, executedCmd, err)
 		err = errorhandler.HandleApiError(err)
 		log.Debug(err)
-		if err != config.ErrEmpty {
+		if err != config.ErrEmpty && err != config.ErrIncompleteComparison {
 			displayer.DisplayMessage(
 				err.Error(),
 				displayer.Error,

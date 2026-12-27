@@ -1,0 +1,12 @@
+{
+  "reana_specification": {
+    "version": [],
+    "inputs": [],
+    "outputs": [],
+    "workflow": []
+  },
+  "workspace_listing": "Only in my_workflow_a: test.yaml\n",
+  "workspace_warnings": [
+    "Cannot compare my_workflow_a/a and my_workflow_b/a: Permission denied."
+  ]
+}
