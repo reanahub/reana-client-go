@@ -17,7 +17,6 @@ import (
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
 	"github.com/reanahub/reana-client-go/pkg/config"
-	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	"github.com/jedib0t/go-pretty/v6/text"
@@ -167,7 +166,11 @@ func displayDiffPayload(
 	}
 
 	if p.WorkspaceListing != nil && *p.WorkspaceListing != "" {
-		workspaceDiff := datautils.SplitLinesNoEmpty(*p.WorkspaceListing)
+		// Keep empty lines, dropping only the end of the last line.
+		workspaceDiff := strings.Split(
+			strings.TrimSuffix(*p.WorkspaceListing, "\n"),
+			"\n",
+		)
 
 		displayer.PrintColorable(
 			fmt.Sprintf(
@@ -206,13 +209,17 @@ func diffSections(specificationDiff map[string][]string) []string {
 func printDiff(lines []string, out io.Writer) {
 	for _, line := range lines {
 		lineColor := text.Reset
-		switch line[0] {
-		case '@':
+		switch {
+		case strings.HasPrefix(line, "@"):
 			lineColor = text.FgCyan
-		case '-':
+		case strings.HasPrefix(line, "-"):
 			lineColor = text.FgRed
-		case '+':
+		case strings.HasPrefix(line, "+"):
 			lineColor = text.FgGreen
+		}
+		if lineColor == text.Reset {
+			fmt.Fprintln(out, line)
+			continue
 		}
 
 		displayer.PrintColorable(line, out, lineColor)

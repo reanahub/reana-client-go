@@ -11,6 +11,7 @@ package cmd
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -167,6 +168,10 @@ func TestPrintDiff(t *testing.T) {
 			lines:          []string{"+ added text"},
 			expectedColors: []text.Color{text.FgGreen},
 		},
+		"empty line": {
+			lines:          []string{"- removed text", "", "+ added text"},
+			expectedColors: []text.Color{text.FgRed, text.Reset, text.FgGreen},
+		},
 		"mixed text": {
 			lines: []string{
 				"@@ -1 +1 @@",
@@ -187,7 +192,10 @@ func TestPrintDiff(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			resBuf := new(bytes.Buffer)
 			printDiff(test.lines, resBuf)
-			result := datautils.SplitLinesNoEmpty(resBuf.String())
+			result := strings.Split(
+				strings.TrimSuffix(resBuf.String(), "\n"),
+				"\n",
+			)
 
 			if len(result) != len(test.lines) {
 				t.Fatalf(
@@ -209,6 +217,36 @@ func TestPrintDiff(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDiffKeepsEmptyWorkspaceLines(t *testing.T) {
+	cmd := &cobra.Command{}
+	out := new(bytes.Buffer)
+	cmd.SetOut(out)
+	listing := "first\n\nsecond\n"
+	displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
+		WorkspaceListing: &listing,
+	})
+	expected := "==> Differences in workflow workspace\nfirst\n\nsecond\n"
+	if out.String() != expected {
+		t.Errorf("Expected %q, got %q", expected, out.String())
+	}
+}
+
+func TestPrintDiffLeavesUncolouredLinesPlain(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	text.EnableColors()
+	savedIsTerminal := displayer.IsTerminal
+	displayer.IsTerminal = func(io.Writer) bool { return true }
+	t.Cleanup(func() { displayer.IsTerminal = savedIsTerminal })
+
+	out := new(bytes.Buffer)
+	printDiff([]string{"-a", "", " context", "+b"}, out)
+	expected := text.FgRed.Sprint("-a") + "\n\n context\n" +
+		text.FgGreen.Sprint("+b") + "\n"
+	if out.String() != expected {
+		t.Errorf("Expected %q, got %q", expected, out.String())
 	}
 }
 
