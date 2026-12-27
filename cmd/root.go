@@ -17,6 +17,7 @@ import (
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/pkg/auth"
 	"github.com/reanahub/reana-client-go/pkg/commandgroups"
+	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 	"github.com/reanahub/reana-client-go/pkg/validator"
 
@@ -194,15 +195,27 @@ func validateFileOption(cmd *cobra.Command, path string) error {
 	return nil
 }
 
+// diffExitStatusAnnotation marks a command that exits as diff and cmp do: with
+// 1 for differences, which it reports as config.ErrEmpty, and with 2 on
+// errors.
+const diffExitStatusAnnotation = "diff-exit-status"
+
 // ExitCode returns the exit status for an error returned by executing root:
-// 2 when a command was called incorrectly, 1 otherwise. executed is the
-// command that Cobra ran or would have run.
+// 2 when a command was called incorrectly, 1 otherwise. A command annotated
+// with diffExitStatusAnnotation exits with 1 for differences and 2 on errors.
+// executed is the command that Cobra ran or would have run.
 func ExitCode(root, executed *cobra.Command, err error) int {
 	var usageError *validator.UsageError
 	// Cobra reports an unknown command against the root command, which
 	// cannot fail otherwise, because it has no Run function of its own.
 	if errors.As(err, &usageError) || executed == root {
 		return 2
+	}
+	if executed != nil {
+		if _, ok := executed.Annotations[diffExitStatusAnnotation]; ok &&
+			!errors.Is(err, config.ErrEmpty) {
+			return 2
+		}
 	}
 	return 1
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/reanahub/reana-client-go/client"
 	"github.com/reanahub/reana-client-go/client/operations"
+	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
 
 	"github.com/jedib0t/go-pretty/v6/text"
@@ -29,6 +30,9 @@ Show diff between two workflows.
 The ` + "``diff``" + ` command allows to compare two workflows, the workflow_a and
 workflow_b, which must be provided as arguments. The output will show the
 difference in workflow run parameters, the generated files, the logs, etc.
+
+As ` + "``diff``" + ` does, the command exits with 0 when the workflows do not differ,
+with 1 when they differ, and with 2 on errors.
 
 Examples:
 
@@ -54,6 +58,9 @@ func newDiffCmd() *cobra.Command {
 		Short: "Show diff between two workflows.",
 		Long:  diffDesc,
 		Args:  cobra.ExactArgs(2),
+		Annotations: map[string]string{
+			diffExitStatusAnnotation: "",
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.workflowA = args[0]
 			o.workflowB = args[1]
@@ -115,18 +122,25 @@ func (o *diffOptions) run(cmd *cobra.Command) error {
 		return err
 	}
 
-	err = displayDiffPayload(cmd, diffResp.Payload)
-	if err != nil {
-		return err
+	if displayDiffPayload(cmd, diffResp.Payload) {
+		// Cobra skips PersistentPostRunE when RunE returns an error, so stop
+		// the profiler of the successful comparison here.
+		if err := stopProfiler(); err != nil {
+			return err
+		}
+		// Exit with 1, without a message.
+		return config.ErrEmpty
 	}
-
 	return nil
 }
 
+// displayDiffPayload displays the differences between two workflows and
+// reports whether there are any.
 func displayDiffPayload(
 	cmd *cobra.Command,
 	p *operations.GetWorkflowDiffOKBody,
-) error {
+) bool {
+	differ := false
 	if len(p.ReanaSpecification) != 0 {
 		equalSpecification := true
 		for _, section := range diffSections(p.ReanaSpecification) {
@@ -135,6 +149,7 @@ func displayDiffPayload(
 				continue
 			}
 			equalSpecification = false
+			differ = true
 			if section == "workflow" {
 				section = "specification"
 			}
@@ -152,6 +167,7 @@ func displayDiffPayload(
 	}
 
 	if p.WorkspaceListing != nil && *p.WorkspaceListing != "" {
+		differ = true
 		if len(p.ReanaSpecification) != 0 {
 			cmd.Println() // Separate the workspace section
 		}
@@ -170,7 +186,7 @@ func displayDiffPayload(
 		printDiff(workspaceDiff, cmd.OutOrStdout())
 	}
 
-	return nil
+	return differ
 }
 
 // diffSections returns the sections of a specification diff in the order of

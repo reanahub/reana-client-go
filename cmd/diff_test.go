@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +23,7 @@ import (
 	"github.com/reanahub/reana-client-go/pkg/config"
 	"github.com/reanahub/reana-client-go/pkg/datautils"
 	"github.com/reanahub/reana-client-go/pkg/displayer"
+	"github.com/reanahub/reana-client-go/pkg/validator"
 	"github.com/spf13/cobra"
 
 	"github.com/jedib0t/go-pretty/v6/text"
@@ -48,6 +51,7 @@ func TestDiff(t *testing.T) {
 				"Differences in workflow specification", "@@ +1 @@", "+ added specs",
 				"Differences in workflow workspace", "Only in my_workflow_a: test.yaml",
 			},
+			wantError: true,
 		},
 		"same specification": {
 			serverResponses: map[string]ServerResponse{
@@ -65,6 +69,7 @@ func TestDiff(t *testing.T) {
 				"Differences in workflow version", "Differences in workflow inputs",
 				"Differences in workflow specification", "Differences in workflow outputs",
 			},
+			wantError: true,
 		},
 		"no specification info": {
 			serverResponses: map[string]ServerResponse{
@@ -82,6 +87,7 @@ func TestDiff(t *testing.T) {
 				"Differences in workflow version", "Differences in workflow inputs",
 				"Differences in workflow specification", "Differences in workflow outputs",
 			},
+			wantError: true,
 		},
 		"lowercase unified shorthand": {
 			serverResponses: map[string]ServerResponse{
@@ -255,7 +261,7 @@ func TestDiffSectionOrder(t *testing.T) {
 	out := new(bytes.Buffer)
 	cmd.SetOut(out)
 	listing := ""
-	err := displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
+	differ := displayDiffPayload(cmd, &operations.GetWorkflowDiffOKBody{
 		ReanaSpecification: map[string][]string{
 			"workflow": {"+ added specs"},
 			"outputs":  {},
@@ -265,8 +271,8 @@ func TestDiffSectionOrder(t *testing.T) {
 		},
 		WorkspaceListing: &listing,
 	})
-	if err != nil {
-		t.Fatalf("Got unexpected error '%s'", err.Error())
+	if !differ {
+		t.Errorf("Expected differences to be reported")
 	}
 
 	var headings []string
@@ -283,6 +289,45 @@ func TestDiffSectionOrder(t *testing.T) {
 	}
 	if !slices.Equal(headings, expected) {
 		t.Errorf("Expected headings %q, got %q", expected, headings)
+	}
+}
+
+func TestDiffExitStatus(t *testing.T) {
+	root := NewRootCmd()
+	diff, _, err := root.Find([]string{"diff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]struct {
+		err      error
+		expected int
+	}{
+		"differences": {config.ErrEmpty, 1},
+		"error":       {fmt.Errorf("workflow b does not exist"), 2},
+		"usage error": {validator.NewUsageError(fmt.Errorf("bad flag")), 2},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := ExitCode(root, diff, test.err); got != test.expected {
+				t.Errorf("Expected exit status %d, got %d", test.expected, got)
+			}
+		})
+	}
+	if got := ExitCode(root, nil, fmt.Errorf("broken")); got != 1 {
+		t.Errorf(
+			"Expected exit status 1 without an executed command, got %d",
+			got,
+		)
+	}
+	status, _, err := root.Find([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ExitCode(root, status, fmt.Errorf("broken")); got != 1 {
+		t.Errorf(
+			"Expected other commands to exit with 1 on errors, got %d",
+			got,
+		)
 	}
 }
 
@@ -325,5 +370,38 @@ func TestDiffSeparatesSectionsWithOneEmptyLine(t *testing.T) {
 				t.Errorf("Expected %q, got %q", test.expected, out.String())
 			}
 		})
+	}
+}
+
+func TestDiffWritesProfileWhenWorkflowsDiffer(t *testing.T) {
+	workflowA, workflowB := "my_workflow_a", "my_workflow_b"
+	dir := t.TempDir()
+	inputs, err := filepath.Abs("../testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The command test helper reads its replies relative to the working
+	// directory, so give it the test data in the temporary directory.
+	if err := os.Symlink(inputs, filepath.Join(dir, "testdata")); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(dir, "work")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	testCmdRun(t, TestCmdParams{
+		cmd: "diff",
+		serverResponses: map[string]ServerResponse{
+			fmt.Sprintf(diffPathTemplate, workflowA, workflowB): {
+				statusCode:   http.StatusOK,
+				responseFile: "diff_complete.json",
+			},
+		},
+		args:      []string{"--profile", "heap", workflowA, workflowB},
+		wantError: true,
+	})
+	if _, err := os.Stat(fmt.Sprintf(profileOutputFormat, "heap")); err != nil {
+		t.Errorf("Expected a heap profile: %v", err)
 	}
 }
