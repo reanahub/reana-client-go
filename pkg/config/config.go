@@ -54,7 +54,8 @@ func GetRunStatuses(includeDeleted bool) []string {
 }
 
 // UpdateStatusActions provides a list of supported actions for updating the workflow status.
-var UpdateStatusActions = []string{"start", "stop", "deleted"}
+// Workflows are started with the separate start endpoint.
+var UpdateStatusActions = []string{"stop", "deleted"}
 
 // DuMultiFilters available filters with multiple values in du command.
 var DuMultiFilters = []string{"size", "name"}

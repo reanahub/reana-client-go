@@ -498,12 +498,15 @@ func TestDownloadFileOutlastsDefaultRequestTimeout(t *testing.T) {
 }
 
 func TestWorkflowOperationErrors(t *testing.T) {
-	t.Run("invalid status", func(t *testing.T) {
-		err := UpdateStatus("token", "workflow", "invalid", false, false)
-		if err == nil {
-			t.Fatal("expected invalid status error")
-		}
-	})
+	for _, status := range []string{"invalid", "start"} {
+		t.Run("invalid status "+status, func(t *testing.T) {
+			err := UpdateStatus("token", "workflow", status, false, false)
+			want := "invalid value for 'status': '" + status + "'"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected invalid status error, got %v", err)
+			}
+		})
+	}
 
 	t.Run("missing upload file", func(t *testing.T) {
 		_, err := UploadFile(
