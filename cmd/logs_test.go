@@ -388,6 +388,66 @@ func TestLogs(t *testing.T) {
 	}
 }
 
+func TestFollowLogsStopsForDeletedWorkflow(t *testing.T) {
+	workflowName := "my_workflow"
+	logs, err := os.ReadFile("../testdata/inputs/logs_complete_live.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logsPath := fmt.Sprintf(logsPathTemplate, workflowName)
+	statusPath := fmt.Sprintf(statusPathTemplate, workflowName)
+	var statusRequests atomic.Int32
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Add("Content-Type", "application/json")
+			switch r.URL.Path {
+			case logsPath:
+				_, _ = w.Write(logs)
+			case statusPath:
+				// Fail a client that keeps following, instead of
+				// serving it the same reply until the test times out.
+				if n := statusRequests.Add(1); n > 1 {
+					t.Errorf("Unexpected status request number %d", n)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				_, _ = w.Write([]byte(
+					`{"id": "my_workflow_id", "name": "my_workflow.10", ` +
+						`"status": "deleted", "user": "user"}`,
+				))
+			default:
+				t.Errorf("Unexpected request to '%v'", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}),
+	)
+	savedTestServer(t, server.URL, false)
+	viper.Set("server-url", server.URL)
+	t.Cleanup(func() {
+		server.Close()
+		viper.Reset()
+	})
+
+	stdout, stderr, err := executeCommandStreams(
+		NewRootCmd(),
+		"logs", "-t", "1234", "-w", workflowName, "--follow", "-i", "1",
+	)
+	if err != nil {
+		t.Errorf("Unexpected error: %v", err)
+	}
+	if !strings.Contains(stdout, "workflow logs") {
+		t.Errorf("Expected the workflow logs, got %q", stdout)
+	}
+	want := "==> Workflow has completed, you might want to rerun " +
+		"the command without the --follow flag.\n"
+	if stderr != want {
+		t.Errorf("Expected standard error %q, got %q", want, stderr)
+	}
+	if got := statusRequests.Load(); got != 1 {
+		t.Errorf("Expected one status request, got %d", got)
+	}
+}
+
 func TestFollowLogsStopsWithOneError(t *testing.T) {
 	workflowName := "my_workflow"
 	tests := map[string]struct {

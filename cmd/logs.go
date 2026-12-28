@@ -58,6 +58,13 @@ const logsFollowMinInterval = 1
 // logsFollowDefautlInterval is the default interval between log polling.
 const logsFollowDefautlInterval = 10
 
+// logsFollowFinalStatuses are the statuses after which a workflow or a job
+// produces no more logs, so that following them stops.
+var logsFollowFinalStatuses = append(
+	slices.Clone(config.WorkflowCompletedStatuses),
+	"deleted",
+)
+
 // logsReply struct that contains the reply of the server with the logs of a
 // workflow.
 type logsReply struct {
@@ -321,7 +328,7 @@ func (r *logsCommandRunner) followLogs(
 		}
 		fmt.Fprint(cmd.OutOrStdout(), strings.TrimPrefix(newLogs, previousLogs))
 
-		if slices.Contains(config.WorkflowCompletedStatuses, status) {
+		if slices.Contains(logsFollowFinalStatuses, status) {
 			subject := "Workflow"
 			if stepLength > 0 {
 				subject = "Job"
