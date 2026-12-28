@@ -465,16 +465,21 @@ swagger:model GetSecretsOKBodyItems0
 type GetSecretsOKBodyItems0 struct {
 
 	// Secret name
-	Name string `json:"name,omitempty"`
+	// Required: true
+	Name *string `json:"name"`
 
-	// How will be the secret assigned to the jobs, either exported as an environment variable or mounted as a file.
-	// Enum: ["env","file"]
-	Type string `json:"type,omitempty"`
+	// How the secret is assigned to the jobs: `env` for an environment variable, `file` for a mounted file. Clients should accept other values too.
+	// Required: true
+	Type *string `json:"type"`
 }
 
 // Validate validates this get secrets o k body items0
 func (o *GetSecretsOKBodyItems0) Validate(formats strfmt.Registry) error {
 	var res []error
+
+	if err := o.validateName(formats); err != nil {
+		res = append(res, err)
+	}
 
 	if err := o.validateType(formats); err != nil {
 		res = append(res, err)
@@ -486,42 +491,18 @@ func (o *GetSecretsOKBodyItems0) Validate(formats strfmt.Registry) error {
 	return nil
 }
 
-var getSecretsOKBodyItems0TypeTypePropEnum []any
+func (o *GetSecretsOKBodyItems0) validateName(formats strfmt.Registry) error {
 
-func init() {
-	var res []string
-	if err := json.Unmarshal([]byte(`["env","file"]`), &res); err != nil {
-		panic(err)
-	}
-	for _, v := range res {
-		getSecretsOKBodyItems0TypeTypePropEnum = append(getSecretsOKBodyItems0TypeTypePropEnum, v)
-	}
-}
-
-const (
-
-	// GetSecretsOKBodyItems0TypeEnv captures enum value "env"
-	GetSecretsOKBodyItems0TypeEnv string = "env"
-
-	// GetSecretsOKBodyItems0TypeFile captures enum value "file"
-	GetSecretsOKBodyItems0TypeFile string = "file"
-)
-
-// prop value enum
-func (o *GetSecretsOKBodyItems0) validateTypeEnum(path, location string, value string) error {
-	if err := validate.EnumCase(path, location, value, getSecretsOKBodyItems0TypeTypePropEnum, true); err != nil {
+	if err := validate.Required("name", "body", o.Name); err != nil {
 		return err
 	}
+
 	return nil
 }
 
 func (o *GetSecretsOKBodyItems0) validateType(formats strfmt.Registry) error {
-	if swag.IsZero(o.Type) { // not required
-		return nil
-	}
 
-	// value enum
-	if err := o.validateTypeEnum("type", "body", o.Type); err != nil {
+	if err := validate.Required("type", "body", o.Type); err != nil {
 		return err
 	}
 

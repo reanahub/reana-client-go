@@ -489,7 +489,7 @@ func NewDeleteFileServiceUnavailable() *DeleteFileServiceUnavailable {
 /*
 DeleteFileServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation serialization is unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type DeleteFileServiceUnavailable struct {
 	Payload *models.ErrorResponse

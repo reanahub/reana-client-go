@@ -69,10 +69,18 @@ func (o *secretsListOptions) run(cmd *cobra.Command) error {
 	header := []string{"name", "type"}
 	var rows [][]string
 	for _, secret := range listSecretsResp.Payload {
-		row := []string{secret.Name, secret.Type}
+		row := []string{valueOrEmpty(secret.Name), valueOrEmpty(secret.Type)}
 		rows = append(rows, row)
 	}
 	displayer.DisplayTable(header, rows, cmd.OutOrStdout())
 
 	return nil
+}
+
+// valueOrEmpty returns the string a pointer refers to, or "" for nil.
+func valueOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }

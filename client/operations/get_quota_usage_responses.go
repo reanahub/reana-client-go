@@ -144,7 +144,7 @@ func NewGetQuotaUsageBadRequest() *GetQuotaUsageBadRequest {
 /*
 GetQuotaUsageBadRequest describes a response with status code 400, with default header values.
 
-Request failed. The incoming data specification seems malformed.
+Request failed. The incoming data specification seems malformed, for example no user or no resource type is specified.
 */
 type GetQuotaUsageBadRequest struct {
 	Payload *GetQuotaUsageBadRequestBody

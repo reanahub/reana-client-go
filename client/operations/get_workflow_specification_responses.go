@@ -700,6 +700,9 @@ type GetWorkflowSpecificationOKBodySpecification struct {
 
 	// workflow
 	Workflow *GetWorkflowSpecificationOKBodySpecificationWorkflow `json:"workflow,omitempty"`
+
+	// workspace
+	Workspace *GetWorkflowSpecificationOKBodySpecificationWorkspace `json:"workspace,omitempty"`
 }
 
 // Validate validates this get workflow specification o k body specification
@@ -719,6 +722,10 @@ func (o *GetWorkflowSpecificationOKBodySpecification) Validate(formats strfmt.Re
 	}
 
 	if err := o.validateWorkflow(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.validateWorkspace(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -820,6 +827,29 @@ func (o *GetWorkflowSpecificationOKBodySpecification) validateWorkflow(formats s
 	return nil
 }
 
+func (o *GetWorkflowSpecificationOKBodySpecification) validateWorkspace(formats strfmt.Registry) error {
+	if swag.IsZero(o.Workspace) { // not required
+		return nil
+	}
+
+	if o.Workspace != nil {
+		if err := o.Workspace.Validate(formats); err != nil {
+			ve := new(errors.Validation)
+			if stderrors.As(err, &ve) {
+				return ve.ValidateName("getWorkflowSpecificationOK" + "." + "specification" + "." + "workspace")
+			}
+			ce := new(errors.CompositeError)
+			if stderrors.As(err, &ce) {
+				return ce.ValidateName("getWorkflowSpecificationOK" + "." + "specification" + "." + "workspace")
+			}
+
+			return err
+		}
+	}
+
+	return nil
+}
+
 // ContextValidate validate this get workflow specification o k body specification based on the context it is used
 func (o *GetWorkflowSpecificationOKBodySpecification) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
 	var res []error
@@ -837,6 +867,10 @@ func (o *GetWorkflowSpecificationOKBodySpecification) ContextValidate(ctx contex
 	}
 
 	if err := o.contextValidateWorkflow(ctx, formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := o.contextValidateWorkspace(ctx, formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -937,6 +971,31 @@ func (o *GetWorkflowSpecificationOKBodySpecification) contextValidateWorkflow(ct
 			ce := new(errors.CompositeError)
 			if stderrors.As(err, &ce) {
 				return ce.ValidateName("getWorkflowSpecificationOK" + "." + "specification" + "." + "workflow")
+			}
+
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (o *GetWorkflowSpecificationOKBodySpecification) contextValidateWorkspace(ctx context.Context, formats strfmt.Registry) error {
+
+	if o.Workspace != nil {
+
+		if swag.IsZero(o.Workspace) { // not required
+			return nil
+		}
+
+		if err := o.Workspace.ContextValidate(ctx, formats); err != nil {
+			ve := new(errors.Validation)
+			if stderrors.As(err, &ve) {
+				return ve.ValidateName("getWorkflowSpecificationOK" + "." + "specification" + "." + "workspace")
+			}
+			ce := new(errors.CompositeError)
+			if stderrors.As(err, &ce) {
+				return ce.ValidateName("getWorkflowSpecificationOK" + "." + "specification" + "." + "workspace")
 			}
 
 			return err
@@ -1058,7 +1117,7 @@ swagger:model GetWorkflowSpecificationOKBodySpecificationTests
 */
 type GetWorkflowSpecificationOKBodySpecificationTests struct {
 
-	// files
+	// Gherkin feature files of the tests.
 	Files []string `json:"files"`
 }
 
@@ -1231,6 +1290,47 @@ func (o *GetWorkflowSpecificationOKBodySpecificationWorkflowSpecification) Marsh
 // UnmarshalBinary interface implementation
 func (o *GetWorkflowSpecificationOKBodySpecificationWorkflowSpecification) UnmarshalBinary(b []byte) error {
 	var res GetWorkflowSpecificationOKBodySpecificationWorkflowSpecification
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
+	return nil
+}
+
+/*
+GetWorkflowSpecificationOKBodySpecificationWorkspace get workflow specification o k body specification workspace
+swagger:model GetWorkflowSpecificationOKBodySpecificationWorkspace
+*/
+type GetWorkflowSpecificationOKBodySpecificationWorkspace struct {
+
+	// Number of days to keep the workspace files matching each pattern.
+	RetentionDays map[string]int64 `json:"retention_days,omitempty"`
+
+	// root path
+	RootPath string `json:"root_path,omitempty"`
+}
+
+// Validate validates this get workflow specification o k body specification workspace
+func (o *GetWorkflowSpecificationOKBodySpecificationWorkspace) Validate(formats strfmt.Registry) error {
+	return nil
+}
+
+// ContextValidate validates this get workflow specification o k body specification workspace based on context it is used
+func (o *GetWorkflowSpecificationOKBodySpecificationWorkspace) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *GetWorkflowSpecificationOKBodySpecificationWorkspace) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *GetWorkflowSpecificationOKBodySpecificationWorkspace) UnmarshalBinary(b []byte) error {
+	var res GetWorkflowSpecificationOKBodySpecificationWorkspace
 	if err := swag.ReadJSON(b, &res); err != nil {
 		return err
 	}

@@ -564,9 +564,10 @@ func NewPruneWorkspaceServiceUnavailable() *PruneWorkspaceServiceUnavailable {
 /*
 PruneWorkspaceServiceUnavailable describes a response with status code 503, with default header values.
 
-The identity provider or the authentication session store is temporarily unavailable.
+The identity provider, the authentication session store or the workspace mutation lock is temporarily unavailable.
 */
 type PruneWorkspaceServiceUnavailable struct {
+	Payload *models.ErrorResponse
 }
 
 // IsSuccess returns true when this prune workspace service unavailable response has a 2xx status code
@@ -600,14 +601,27 @@ func (o *PruneWorkspaceServiceUnavailable) Code() int {
 }
 
 func (o *PruneWorkspaceServiceUnavailable) Error() string {
-	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/prune][%d] pruneWorkspaceServiceUnavailable", 503)
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/prune][%d] pruneWorkspaceServiceUnavailable %s", 503, payload)
 }
 
 func (o *PruneWorkspaceServiceUnavailable) String() string {
-	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/prune][%d] pruneWorkspaceServiceUnavailable", 503)
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/prune][%d] pruneWorkspaceServiceUnavailable %s", 503, payload)
+}
+
+func (o *PruneWorkspaceServiceUnavailable) GetPayload() *models.ErrorResponse {
+	return o.Payload
 }
 
 func (o *PruneWorkspaceServiceUnavailable) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
+
+	o.Payload = new(models.ErrorResponse)
+
+	// response payload
+	if err := consumer.Consume(response.Body(), o.Payload); err != nil && !stderrors.Is(err, io.EOF) {
+		return err
+	}
 
 	return nil
 }

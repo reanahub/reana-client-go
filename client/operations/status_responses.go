@@ -847,6 +847,12 @@ type StatusOKBodyWorkflow struct {
 	// available
 	Available float64 `json:"available,omitempty"`
 
+	// backends
+	Backends map[string]StatusOKBodyWorkflowBackendsAnon `json:"backends,omitempty"`
+
+	// bottleneck
+	Bottleneck string `json:"bottleneck,omitempty"`
+
 	// health
 	Health string `json:"health,omitempty"`
 
@@ -867,15 +873,81 @@ type StatusOKBodyWorkflow struct {
 
 	// total
 	Total float64 `json:"total,omitempty"`
+
+	// used
+	Used float64 `json:"used,omitempty"`
 }
 
 // Validate validates this status o k body workflow
 func (o *StatusOKBodyWorkflow) Validate(formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.validateBackends(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
 	return nil
 }
 
-// ContextValidate validates this status o k body workflow based on context it is used
+func (o *StatusOKBodyWorkflow) validateBackends(formats strfmt.Registry) error {
+	if swag.IsZero(o.Backends) { // not required
+		return nil
+	}
+
+	for k := range o.Backends {
+
+		if swag.IsZero(o.Backends[k]) { // not required
+			continue
+		}
+		if val, ok := o.Backends[k]; ok {
+			if err := val.Validate(formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("statusOK" + "." + "workflow" + "." + "backends" + "." + k)
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("statusOK" + "." + "workflow" + "." + "backends" + "." + k)
+				}
+
+				return err
+			}
+		}
+
+	}
+
+	return nil
+}
+
+// ContextValidate validate this status o k body workflow based on the context it is used
 func (o *StatusOKBodyWorkflow) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	var res []error
+
+	if err := o.contextValidateBackends(ctx, formats); err != nil {
+		res = append(res, err)
+	}
+
+	if len(res) > 0 {
+		return errors.CompositeValidationError(res...)
+	}
+	return nil
+}
+
+func (o *StatusOKBodyWorkflow) contextValidateBackends(ctx context.Context, formats strfmt.Registry) error {
+
+	for k := range o.Backends {
+
+		if val, ok := o.Backends[k]; ok {
+			if err := val.ContextValidate(ctx, formats); err != nil {
+				return err
+			}
+		}
+
+	}
+
 	return nil
 }
 
@@ -890,6 +962,56 @@ func (o *StatusOKBodyWorkflow) MarshalBinary() ([]byte, error) {
 // UnmarshalBinary interface implementation
 func (o *StatusOKBodyWorkflow) UnmarshalBinary(b []byte) error {
 	var res StatusOKBodyWorkflow
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
+	return nil
+}
+
+/*
+StatusOKBodyWorkflowBackendsAnon status o k body workflow backends anon
+swagger:model StatusOKBodyWorkflowBackendsAnon
+*/
+type StatusOKBodyWorkflowBackendsAnon struct {
+
+	// available
+	Available float64 `json:"available,omitempty"`
+
+	// health
+	Health string `json:"health,omitempty"`
+
+	// percentage
+	Percentage float64 `json:"percentage,omitempty"`
+
+	// total
+	Total float64 `json:"total,omitempty"`
+
+	// used
+	Used float64 `json:"used,omitempty"`
+}
+
+// Validate validates this status o k body workflow backends anon
+func (o *StatusOKBodyWorkflowBackendsAnon) Validate(formats strfmt.Registry) error {
+	return nil
+}
+
+// ContextValidate validates this status o k body workflow backends anon based on context it is used
+func (o *StatusOKBodyWorkflowBackendsAnon) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *StatusOKBodyWorkflowBackendsAnon) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *StatusOKBodyWorkflowBackendsAnon) UnmarshalBinary(b []byte) error {
+	var res StatusOKBodyWorkflowBackendsAnon
 	if err := swag.ReadJSON(b, &res); err != nil {
 		return err
 	}

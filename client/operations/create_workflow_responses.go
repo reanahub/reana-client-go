@@ -90,12 +90,6 @@ func (o *CreateWorkflowReader) ReadResponse(response runtime.ClientResponse, con
 			return nil, err
 		}
 		return nil, result
-	case 501:
-		result := NewCreateWorkflowNotImplemented()
-		if err := result.readResponse(response, consumer, o.formats); err != nil {
-			return nil, err
-		}
-		return nil, result
 	case 503:
 		result := NewCreateWorkflowServiceUnavailable()
 		if err := result.readResponse(response, consumer, o.formats); err != nil {
@@ -605,7 +599,7 @@ func NewCreateWorkflowRequestEntityTooLarge() *CreateWorkflowRequestEntityTooLar
 /*
 CreateWorkflowRequestEntityTooLarge describes a response with status code 413, with default header values.
 
-The uploaded request exceeds the bounded bundle limit.
+The request exceeds its size limit: the bounded bundle limit for multipart uploads, or the smaller JSON limit for JSON requests.
 */
 type CreateWorkflowRequestEntityTooLarge struct {
 	Payload *CreateWorkflowRequestEntityTooLargeBody
@@ -807,62 +801,6 @@ func (o *CreateWorkflowInternalServerError) readResponse(response runtime.Client
 	return nil
 }
 
-// NewCreateWorkflowNotImplemented creates a CreateWorkflowNotImplemented with default headers values
-func NewCreateWorkflowNotImplemented() *CreateWorkflowNotImplemented {
-	return &CreateWorkflowNotImplemented{}
-}
-
-/*
-CreateWorkflowNotImplemented describes a response with status code 501, with default header values.
-
-Request failed. Not implemented.
-*/
-type CreateWorkflowNotImplemented struct {
-}
-
-// IsSuccess returns true when this create workflow not implemented response has a 2xx status code
-func (o *CreateWorkflowNotImplemented) IsSuccess() bool {
-	return false
-}
-
-// IsRedirect returns true when this create workflow not implemented response has a 3xx status code
-func (o *CreateWorkflowNotImplemented) IsRedirect() bool {
-	return false
-}
-
-// IsClientError returns true when this create workflow not implemented response has a 4xx status code
-func (o *CreateWorkflowNotImplemented) IsClientError() bool {
-	return false
-}
-
-// IsServerError returns true when this create workflow not implemented response has a 5xx status code
-func (o *CreateWorkflowNotImplemented) IsServerError() bool {
-	return true
-}
-
-// IsCode returns true when this create workflow not implemented response a status code equal to that given
-func (o *CreateWorkflowNotImplemented) IsCode(code int) bool {
-	return code == 501
-}
-
-// Code gets the status code for the create workflow not implemented response
-func (o *CreateWorkflowNotImplemented) Code() int {
-	return 501
-}
-
-func (o *CreateWorkflowNotImplemented) Error() string {
-	return fmt.Sprintf("[POST /api/workflows][%d] createWorkflowNotImplemented", 501)
-}
-
-func (o *CreateWorkflowNotImplemented) String() string {
-	return fmt.Sprintf("[POST /api/workflows][%d] createWorkflowNotImplemented", 501)
-}
-
-func (o *CreateWorkflowNotImplemented) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
-
-	return nil
-}
-
 // NewCreateWorkflowServiceUnavailable creates a CreateWorkflowServiceUnavailable with default headers values
 func NewCreateWorkflowServiceUnavailable() *CreateWorkflowServiceUnavailable {
 	return &CreateWorkflowServiceUnavailable{}
@@ -871,7 +809,7 @@ func NewCreateWorkflowServiceUnavailable() *CreateWorkflowServiceUnavailable {
 /*
 CreateWorkflowServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation or controller service is unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type CreateWorkflowServiceUnavailable struct {
 	Payload *models.ErrorResponse

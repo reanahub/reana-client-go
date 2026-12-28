@@ -11,6 +11,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"io"
+	"strconv"
 
 	"github.com/go-openapi/errors"
 	"github.com/go-openapi/runtime"
@@ -566,7 +567,7 @@ func NewLaunchServiceUnavailable() *LaunchServiceUnavailable {
 /*
 LaunchServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation or controller service is unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type LaunchServiceUnavailable struct {
 	Payload *models.ErrorResponse
@@ -818,8 +819,8 @@ type LaunchOKBody struct {
 	// Required: true
 	Message *string `json:"message"`
 
-	// validation warnings
-	ValidationWarnings *LaunchOKBodyValidationWarnings `json:"validation_warnings,omitempty"`
+	// List of structured validation warnings, if any.
+	ValidationWarnings []*LaunchOKBodyValidationWarningsItems0 `json:"validation_warnings"`
 
 	// workflow id
 	// Required: true
@@ -870,19 +871,26 @@ func (o *LaunchOKBody) validateValidationWarnings(formats strfmt.Registry) error
 		return nil
 	}
 
-	if o.ValidationWarnings != nil {
-		if err := o.ValidationWarnings.Validate(formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("launchOK" + "." + "validation_warnings")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("launchOK" + "." + "validation_warnings")
-			}
-
-			return err
+	for i := 0; i < len(o.ValidationWarnings); i++ {
+		if swag.IsZero(o.ValidationWarnings[i]) { // not required
+			continue
 		}
+
+		if o.ValidationWarnings[i] != nil {
+			if err := o.ValidationWarnings[i].Validate(formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("launchOK" + "." + "validation_warnings" + "." + strconv.Itoa(i))
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("launchOK" + "." + "validation_warnings" + "." + strconv.Itoa(i))
+				}
+
+				return err
+			}
+		}
+
 	}
 
 	return nil
@@ -922,24 +930,28 @@ func (o *LaunchOKBody) ContextValidate(ctx context.Context, formats strfmt.Regis
 
 func (o *LaunchOKBody) contextValidateValidationWarnings(ctx context.Context, formats strfmt.Registry) error {
 
-	if o.ValidationWarnings != nil {
+	for i := 0; i < len(o.ValidationWarnings); i++ {
 
-		if swag.IsZero(o.ValidationWarnings) { // not required
-			return nil
-		}
+		if o.ValidationWarnings[i] != nil {
 
-		if err := o.ValidationWarnings.ContextValidate(ctx, formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("launchOK" + "." + "validation_warnings")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("launchOK" + "." + "validation_warnings")
+			if swag.IsZero(o.ValidationWarnings[i]) { // not required
+				return nil
 			}
 
-			return err
+			if err := o.ValidationWarnings[i].ContextValidate(ctx, formats); err != nil {
+				ve := new(errors.Validation)
+				if stderrors.As(err, &ve) {
+					return ve.ValidateName("launchOK" + "." + "validation_warnings" + "." + strconv.Itoa(i))
+				}
+				ce := new(errors.CompositeError)
+				if stderrors.As(err, &ce) {
+					return ce.ValidateName("launchOK" + "." + "validation_warnings" + "." + strconv.Itoa(i))
+				}
+
+				return err
+			}
 		}
+
 	}
 
 	return nil
@@ -964,27 +976,33 @@ func (o *LaunchOKBody) UnmarshalBinary(b []byte) error {
 }
 
 /*
-LaunchOKBodyValidationWarnings Dictionary of validation warnings, if any. Each key is a property that was not correctly validated.
-swagger:model LaunchOKBodyValidationWarnings
+LaunchOKBodyValidationWarningsItems0 launch o k body validation warnings items0
+swagger:model LaunchOKBodyValidationWarningsItems0
 */
-type LaunchOKBodyValidationWarnings struct {
+type LaunchOKBodyValidationWarningsItems0 struct {
 
-	// additional properties
-	AdditionalProperties []string `json:"additional_properties"`
+	// code
+	Code string `json:"code,omitempty"`
+
+	// message
+	Message string `json:"message,omitempty"`
+
+	// path
+	Path string `json:"path,omitempty"`
 }
 
-// Validate validates this launch o k body validation warnings
-func (o *LaunchOKBodyValidationWarnings) Validate(formats strfmt.Registry) error {
+// Validate validates this launch o k body validation warnings items0
+func (o *LaunchOKBodyValidationWarningsItems0) Validate(formats strfmt.Registry) error {
 	return nil
 }
 
-// ContextValidate validates this launch o k body validation warnings based on context it is used
-func (o *LaunchOKBodyValidationWarnings) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+// ContextValidate validates this launch o k body validation warnings items0 based on context it is used
+func (o *LaunchOKBodyValidationWarningsItems0) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
 	return nil
 }
 
 // MarshalBinary interface implementation
-func (o *LaunchOKBodyValidationWarnings) MarshalBinary() ([]byte, error) {
+func (o *LaunchOKBodyValidationWarningsItems0) MarshalBinary() ([]byte, error) {
 	if o == nil {
 		return nil, nil
 	}
@@ -992,8 +1010,8 @@ func (o *LaunchOKBodyValidationWarnings) MarshalBinary() ([]byte, error) {
 }
 
 // UnmarshalBinary interface implementation
-func (o *LaunchOKBodyValidationWarnings) UnmarshalBinary(b []byte) error {
-	var res LaunchOKBodyValidationWarnings
+func (o *LaunchOKBodyValidationWarningsItems0) UnmarshalBinary(b []byte) error {
+	var res LaunchOKBodyValidationWarningsItems0
 	if err := swag.ReadJSON(b, &res); err != nil {
 		return err
 	}

@@ -640,7 +640,7 @@ func NewUploadFileServiceUnavailable() *UploadFileServiceUnavailable {
 /*
 UploadFileServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation or controller service is unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type UploadFileServiceUnavailable struct {
 	Payload *models.ErrorResponse

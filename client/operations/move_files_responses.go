@@ -564,7 +564,7 @@ func NewMoveFilesServiceUnavailable() *MoveFilesServiceUnavailable {
 /*
 MoveFilesServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation serialization is unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type MoveFilesServiceUnavailable struct {
 	Payload *models.ErrorResponse

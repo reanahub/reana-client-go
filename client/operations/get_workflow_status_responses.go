@@ -699,9 +699,6 @@ type GetWorkflowStatusOKBody struct {
 	// id
 	ID string `json:"id,omitempty"`
 
-	// logs
-	Logs string `json:"logs,omitempty"`
-
 	// name
 	Name string `json:"name,omitempty"`
 

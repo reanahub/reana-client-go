@@ -486,11 +486,20 @@ type GetYouOKBody struct {
 	// email
 	Email string `json:"email,omitempty"`
 
+	// full name
+	FullName *string `json:"full_name,omitempty"`
+
+	// UUID of the user.
+	ID string `json:"id,omitempty"`
+
 	// quota
 	Quota *GetYouOKBodyQuota `json:"quota,omitempty"`
 
 	// reana server version
 	ReanaServerVersion string `json:"reana_server_version,omitempty"`
+
+	// username
+	Username *string `json:"username,omitempty"`
 }
 
 // Validate validates this get you o k body

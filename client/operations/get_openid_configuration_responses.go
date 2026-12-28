@@ -362,9 +362,6 @@ type GetOpenidConfigurationOKBody struct {
 	// Minimum: 1
 	ReanaCliLoopbackPort int64 `json:"reana_cli_loopback_port,omitempty"`
 
-	// reana client id
-	ReanaClientID string `json:"reana_client_id,omitempty"`
-
 	// token endpoint
 	TokenEndpoint string `json:"token_endpoint,omitempty"`
 

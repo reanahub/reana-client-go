@@ -77,12 +77,6 @@ func (o *SetWorkflowStatusReader) ReadResponse(response runtime.ClientResponse, 
 			return nil, err
 		}
 		return nil, result
-	case 501:
-		result := NewSetWorkflowStatusNotImplemented()
-		if err := result.readResponse(response, consumer, o.formats); err != nil {
-			return nil, err
-		}
-		return nil, result
 	case 503:
 		result := NewSetWorkflowStatusServiceUnavailable()
 		if err := result.readResponse(response, consumer, o.formats); err != nil {
@@ -172,7 +166,7 @@ func NewSetWorkflowStatusBadRequest() *SetWorkflowStatusBadRequest {
 /*
 SetWorkflowStatusBadRequest describes a response with status code 400, with default header values.
 
-Request failed. The incoming payload seems malformed.
+Request failed. The incoming payload seems malformed, or the status is not `stop` or `deleted`. Starting a workflow has its own endpoint.
 */
 type SetWorkflowStatusBadRequest struct {
 	Payload *SetWorkflowStatusBadRequestBody
@@ -438,7 +432,7 @@ func NewSetWorkflowStatusConflict() *SetWorkflowStatusConflict {
 /*
 SetWorkflowStatusConflict describes a response with status code 409, with default header values.
 
-Request failed. The workflow could not be started due to a conflict.
+Request failed. The workflow cannot change to the requested status, or its workspace is being modified.
 */
 type SetWorkflowStatusConflict struct {
 	Payload *SetWorkflowStatusConflictBody
@@ -640,76 +634,6 @@ func (o *SetWorkflowStatusInternalServerError) readResponse(response runtime.Cli
 	return nil
 }
 
-// NewSetWorkflowStatusNotImplemented creates a SetWorkflowStatusNotImplemented with default headers values
-func NewSetWorkflowStatusNotImplemented() *SetWorkflowStatusNotImplemented {
-	return &SetWorkflowStatusNotImplemented{}
-}
-
-/*
-SetWorkflowStatusNotImplemented describes a response with status code 501, with default header values.
-
-Request failed. The specified status change is not implemented.
-*/
-type SetWorkflowStatusNotImplemented struct {
-	Payload *SetWorkflowStatusNotImplementedBody
-}
-
-// IsSuccess returns true when this set workflow status not implemented response has a 2xx status code
-func (o *SetWorkflowStatusNotImplemented) IsSuccess() bool {
-	return false
-}
-
-// IsRedirect returns true when this set workflow status not implemented response has a 3xx status code
-func (o *SetWorkflowStatusNotImplemented) IsRedirect() bool {
-	return false
-}
-
-// IsClientError returns true when this set workflow status not implemented response has a 4xx status code
-func (o *SetWorkflowStatusNotImplemented) IsClientError() bool {
-	return false
-}
-
-// IsServerError returns true when this set workflow status not implemented response has a 5xx status code
-func (o *SetWorkflowStatusNotImplemented) IsServerError() bool {
-	return true
-}
-
-// IsCode returns true when this set workflow status not implemented response a status code equal to that given
-func (o *SetWorkflowStatusNotImplemented) IsCode(code int) bool {
-	return code == 501
-}
-
-// Code gets the status code for the set workflow status not implemented response
-func (o *SetWorkflowStatusNotImplemented) Code() int {
-	return 501
-}
-
-func (o *SetWorkflowStatusNotImplemented) Error() string {
-	payload, _ := json.Marshal(o.Payload)
-	return fmt.Sprintf("[PUT /api/workflows/{workflow_id_or_name}/status][%d] setWorkflowStatusNotImplemented %s", 501, payload)
-}
-
-func (o *SetWorkflowStatusNotImplemented) String() string {
-	payload, _ := json.Marshal(o.Payload)
-	return fmt.Sprintf("[PUT /api/workflows/{workflow_id_or_name}/status][%d] setWorkflowStatusNotImplemented %s", 501, payload)
-}
-
-func (o *SetWorkflowStatusNotImplemented) GetPayload() *SetWorkflowStatusNotImplementedBody {
-	return o.Payload
-}
-
-func (o *SetWorkflowStatusNotImplemented) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
-
-	o.Payload = new(SetWorkflowStatusNotImplementedBody)
-
-	// response payload
-	if err := consumer.Consume(response.Body(), o.Payload); err != nil && !stderrors.Is(err, io.EOF) {
-		return err
-	}
-
-	return nil
-}
-
 // NewSetWorkflowStatusServiceUnavailable creates a SetWorkflowStatusServiceUnavailable with default headers values
 func NewSetWorkflowStatusServiceUnavailable() *SetWorkflowStatusServiceUnavailable {
 	return &SetWorkflowStatusServiceUnavailable{}
@@ -718,7 +642,7 @@ func NewSetWorkflowStatusServiceUnavailable() *SetWorkflowStatusServiceUnavailab
 /*
 SetWorkflowStatusServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation serialization is unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type SetWorkflowStatusServiceUnavailable struct {
 	Payload *models.ErrorResponse
@@ -826,15 +750,6 @@ type SetWorkflowStatusBody struct {
 
 	// Optional. If true, delete all runs of the workflow. Only allowed when status is `deleted`.
 	AllRuns bool `json:"all_runs,omitempty"`
-
-	// Optional. Additional input parameters that override the ones from the workflow specification. Only allowed when status is `start`.
-	InputParameters any `json:"input_parameters,omitempty"`
-
-	// Optional. Additional operational options for workflow execution. Only allowed when status is `start`.
-	OperationalOptions any `json:"operational_options,omitempty"`
-
-	// Optional. If true, restart the given workflow. Only allowed when status is `start`.
-	Restart bool `json:"restart,omitempty"`
 
 	// Optional, but must be set to true if provided. If true, delete also the workspace of the workflow. Only allowed when status is `deleted`.
 	Workspace bool `json:"workspace,omitempty"`
@@ -1013,44 +928,6 @@ func (o *SetWorkflowStatusNotFoundBody) MarshalBinary() ([]byte, error) {
 // UnmarshalBinary interface implementation
 func (o *SetWorkflowStatusNotFoundBody) UnmarshalBinary(b []byte) error {
 	var res SetWorkflowStatusNotFoundBody
-	if err := swag.ReadJSON(b, &res); err != nil {
-		return err
-	}
-	*o = res
-	return nil
-}
-
-/*
-SetWorkflowStatusNotImplementedBody set workflow status not implemented body
-swagger:model SetWorkflowStatusNotImplementedBody
-*/
-type SetWorkflowStatusNotImplementedBody struct {
-
-	// message
-	Message string `json:"message,omitempty"`
-}
-
-// Validate validates this set workflow status not implemented body
-func (o *SetWorkflowStatusNotImplementedBody) Validate(formats strfmt.Registry) error {
-	return nil
-}
-
-// ContextValidate validates this set workflow status not implemented body based on context it is used
-func (o *SetWorkflowStatusNotImplementedBody) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
-	return nil
-}
-
-// MarshalBinary interface implementation
-func (o *SetWorkflowStatusNotImplementedBody) MarshalBinary() ([]byte, error) {
-	if o == nil {
-		return nil, nil
-	}
-	return swag.WriteJSON(o)
-}
-
-// UnmarshalBinary interface implementation
-func (o *SetWorkflowStatusNotImplementedBody) UnmarshalBinary(b []byte) error {
-	var res SetWorkflowStatusNotImplementedBody
 	if err := swag.ReadJSON(b, &res); err != nil {
 		return err
 	}

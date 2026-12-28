@@ -104,6 +104,11 @@ func WithAcceptApplicationOctetStream(r *runtime.ClientOperation) {
 	r.ProducesMediaTypes = []string{"application/octet-stream"}
 }
 
+// WithAcceptApplicationPdf sets the Accept header to "application/pdf".
+func WithAcceptApplicationPdf(r *runtime.ClientOperation) {
+	r.ProducesMediaTypes = []string{"application/pdf"}
+}
+
 // WithAcceptApplicationZip sets the Accept header to "application/zip".
 func WithAcceptApplicationZip(r *runtime.ClientOperation) {
 	r.ProducesMediaTypes = []string{"application/zip"}
@@ -675,7 +680,7 @@ func (a *Client) DownloadFile(params *DownloadFileParams, authInfo runtime.Clien
 		ID:                 "download_file",
 		Method:             "GET",
 		PathPattern:        "/api/workflows/{workflow_id_or_name}/workspace/{file_name}",
-		ProducesMediaTypes: []string{"application/octet-stream", "application/json", "application/zip", "image/*", "text/html"},
+		ProducesMediaTypes: []string{"application/octet-stream", "application/json", "application/pdf", "application/zip", "image/*", "text/html"},
 		ConsumesMediaTypes: []string{"application/json"},
 		Schemes:            []string{"http"},
 		Params:             params,
@@ -1213,7 +1218,7 @@ func (a *Client) GetWorkflowDiskUsage(params *GetWorkflowDiskUsageParams, authIn
 /*
 GetWorkflowLogs gets workflow logs of a workflow
 
-This resource reports the status of a workflow. Resource is expecting a workflow UUID.
+This resource returns the logs of a workflow, its jobs and its services. Resource is expecting a workflow UUID or name.
 */
 func (a *Client) GetWorkflowLogs(params *GetWorkflowLogsParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetWorkflowLogsOK, error) {
 	// NOTE: parameters are not validated before sending
@@ -1397,7 +1402,7 @@ func (a *Client) GetWorkflowShareStatus(params *GetWorkflowShareStatusParams, au
 /*
 GetWorkflowSpecification gets the specification used for this workflow run
 
-This resource returns the REANA workflow specification used to start the workflow run. Resource is expecting a workflow UUID.
+This resource returns the REANA workflow specification used to start the workflow run. Resource is expecting a workflow UUID or name.
 */
 func (a *Client) GetWorkflowSpecification(params *GetWorkflowSpecificationParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetWorkflowSpecificationOK, error) {
 	// NOTE: parameters are not validated before sending
@@ -2214,7 +2219,7 @@ func (a *Client) SetQuotaLimit(params *SetQuotaLimitParams, opts ...ClientOption
 /*
 SetWorkflowStatus sets status of a workflow
 
-This resource reports the status of a workflow. Resource is expecting a workflow UUID.
+This resource stops or deletes a workflow.
 */
 func (a *Client) SetWorkflowStatus(params *SetWorkflowStatusParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*SetWorkflowStatusOK, error) {
 	// NOTE: parameters are not validated before sending

@@ -728,7 +728,7 @@ func NewRestartWorkflowServiceUnavailable() *RestartWorkflowServiceUnavailable {
 /*
 RestartWorkflowServiceUnavailable describes a response with status code 503, with default header values.
 
-Workspace mutation serialization is unavailable.
+The identity provider, the authentication session store or the workspace mutation lock is temporarily unavailable.
 */
 type RestartWorkflowServiceUnavailable struct {
 	Payload *models.ErrorResponse

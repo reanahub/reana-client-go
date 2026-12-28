@@ -33,6 +33,12 @@ func (o *GitlabProjectsReader) ReadResponse(response runtime.ClientResponse, con
 			return nil, err
 		}
 		return result, nil
+	case 400:
+		result := NewGitlabProjectsBadRequest()
+		if err := result.readResponse(response, consumer, o.formats); err != nil {
+			return nil, err
+		}
+		return nil, result
 	case 401:
 		result := NewGitlabProjectsUnauthorized()
 		if err := result.readResponse(response, consumer, o.formats); err != nil {
@@ -123,6 +129,76 @@ func (o *GitlabProjectsOK) GetPayload() *GitlabProjectsOKBody {
 func (o *GitlabProjectsOK) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
 
 	o.Payload = new(GitlabProjectsOKBody)
+
+	// response payload
+	if err := consumer.Consume(response.Body(), o.Payload); err != nil && !stderrors.Is(err, io.EOF) {
+		return err
+	}
+
+	return nil
+}
+
+// NewGitlabProjectsBadRequest creates a GitlabProjectsBadRequest with default headers values
+func NewGitlabProjectsBadRequest() *GitlabProjectsBadRequest {
+	return &GitlabProjectsBadRequest{}
+}
+
+/*
+GitlabProjectsBadRequest describes a response with status code 400, with default header values.
+
+Request failed. The request parameters are invalid.
+*/
+type GitlabProjectsBadRequest struct {
+	Payload *GitlabProjectsBadRequestBody
+}
+
+// IsSuccess returns true when this gitlab projects bad request response has a 2xx status code
+func (o *GitlabProjectsBadRequest) IsSuccess() bool {
+	return false
+}
+
+// IsRedirect returns true when this gitlab projects bad request response has a 3xx status code
+func (o *GitlabProjectsBadRequest) IsRedirect() bool {
+	return false
+}
+
+// IsClientError returns true when this gitlab projects bad request response has a 4xx status code
+func (o *GitlabProjectsBadRequest) IsClientError() bool {
+	return true
+}
+
+// IsServerError returns true when this gitlab projects bad request response has a 5xx status code
+func (o *GitlabProjectsBadRequest) IsServerError() bool {
+	return false
+}
+
+// IsCode returns true when this gitlab projects bad request response a status code equal to that given
+func (o *GitlabProjectsBadRequest) IsCode(code int) bool {
+	return code == 400
+}
+
+// Code gets the status code for the gitlab projects bad request response
+func (o *GitlabProjectsBadRequest) Code() int {
+	return 400
+}
+
+func (o *GitlabProjectsBadRequest) Error() string {
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[GET /api/gitlab/projects][%d] gitlabProjectsBadRequest %s", 400, payload)
+}
+
+func (o *GitlabProjectsBadRequest) String() string {
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[GET /api/gitlab/projects][%d] gitlabProjectsBadRequest %s", 400, payload)
+}
+
+func (o *GitlabProjectsBadRequest) GetPayload() *GitlabProjectsBadRequestBody {
+	return o.Payload
+}
+
+func (o *GitlabProjectsBadRequest) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
+
+	o.Payload = new(GitlabProjectsBadRequestBody)
 
 	// response payload
 	if err := consumer.Consume(response.Body(), o.Payload); err != nil && !stderrors.Is(err, io.EOF) {
@@ -395,6 +471,44 @@ func (o *GitlabProjectsServiceUnavailable) String() string {
 
 func (o *GitlabProjectsServiceUnavailable) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
 
+	return nil
+}
+
+/*
+GitlabProjectsBadRequestBody gitlab projects bad request body
+swagger:model GitlabProjectsBadRequestBody
+*/
+type GitlabProjectsBadRequestBody struct {
+
+	// message
+	Message string `json:"message,omitempty"`
+}
+
+// Validate validates this gitlab projects bad request body
+func (o *GitlabProjectsBadRequestBody) Validate(formats strfmt.Registry) error {
+	return nil
+}
+
+// ContextValidate validates this gitlab projects bad request body based on context it is used
+func (o *GitlabProjectsBadRequestBody) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *GitlabProjectsBadRequestBody) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *GitlabProjectsBadRequestBody) UnmarshalBinary(b []byte) error {
+	var res GitlabProjectsBadRequestBody
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
 	return nil
 }
 
