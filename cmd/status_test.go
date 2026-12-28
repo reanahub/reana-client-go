@@ -101,6 +101,184 @@ func TestStatus(t *testing.T) {
 			},
 			unwanted: []string{"name_0"},
 		},
+		"format row filter matches": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"name,status=finished",
+			},
+			expectedStdout: []string{`"status": "finished"`},
+		},
+		"format row filter does not match": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"name,status=failed",
+			},
+			expectedStdout: []string{"[]\n"},
+			unwanted:       []string{workflowName},
+		},
+		"repeated format column keeps every row filter": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args: []string{
+				"-w", workflowName, "--json", "--format", "status=finished,STATUS=failed",
+			},
+			expectedStdout: []string{"[]\n"},
+		},
+		"format row filter in table": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args:     []string{"-w", workflowName, "--format", "status=failed"},
+			expected: []string{"STATUS"},
+			unwanted: []string{"finished"},
+		},
+		"absent optional column skipped": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"name,progress",
+			},
+			expectedStdout: []string{
+				"[\n  {\n    \"name\": \"my_workflow\"\n  }\n]\n",
+			},
+		},
+		"only absent optional column": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"progress",
+			},
+			expectedStdout: []string{"[\n  {}\n]\n"},
+		},
+		"only absent optional column in table": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args:     []string{"-w", workflowName, "--format", "progress"},
+			unwanted: []string{"PROGRESS", workflowName},
+		},
+		"filter on absent optional column": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"progress=1/2",
+			},
+			expectedStdout: []string{"[]\n"},
+		},
+		"filter on absent optional column with name": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"name,progress=1/2",
+			},
+			expectedStdout: []string{"[]\n"},
+			unwanted:       []string{workflowName},
+		},
+		"command column needs verbose": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args:      []string{"-w", workflowName, "--format", "command"},
+			expected:  []string{"invalid value for 'format column': 'command'"},
+			wantError: true,
+		},
+		"absent command column with verbose": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"-v",
+				"--json",
+				"--format",
+				"command",
+			},
+			expectedStdout: []string{"[\n  {}\n]\n"},
+		},
+		"unknown format column with absent optional columns": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_created.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"nmae",
+			},
+			expected:  []string{"invalid value for 'format column': 'nmae'"},
+			wantError: true,
+		},
 		"json": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(statusPathTemplate, workflowName): {

@@ -213,6 +213,74 @@ func TestFormatDataFrameSelectsColumnsOnce(t *testing.T) {
 	}
 }
 
+func TestSplitOptionalFormatFilters(t *testing.T) {
+	columns := []string{"name", "status"}
+	optional := []string{"progress"}
+	tests := map[string]struct {
+		formatOptions []string
+		wantColumns   []string
+		wantRowsMatch bool
+		wantError     bool
+	}{
+		"present columns": {
+			formatOptions: []string{"name", "status=running"},
+			wantColumns:   []string{"name", "status"},
+			wantRowsMatch: true,
+		},
+		"absent optional column": {
+			formatOptions: []string{"name", "progress"},
+			wantColumns:   []string{"name"},
+			wantRowsMatch: true,
+		},
+		"filter on absent optional column": {
+			formatOptions: []string{"name", "progress=1/2"},
+			wantColumns:   []string{"name"},
+			wantRowsMatch: false,
+		},
+		"unknown column": {
+			formatOptions: []string{"name", "nmae"},
+			wantError:     true,
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			filters := ParseFormatParameters(test.formatOptions, true)
+			present, rowsMatch, err := SplitOptionalFormatFilters(
+				filters,
+				columns,
+				optional,
+			)
+			if test.wantError {
+				if err == nil {
+					t.Fatalf("wanted error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			var gotColumns []string
+			for _, filter := range present {
+				gotColumns = append(gotColumns, filter.column)
+			}
+			if !reflect.DeepEqual(gotColumns, test.wantColumns) {
+				t.Errorf(
+					"expected columns %v, got %v",
+					test.wantColumns,
+					gotColumns,
+				)
+			}
+			if rowsMatch != test.wantRowsMatch {
+				t.Errorf(
+					"expected rowsMatch %v, got %v",
+					test.wantRowsMatch,
+					rowsMatch,
+				)
+			}
+		})
+	}
+}
+
 func TestSortDataFrame(t *testing.T) {
 	tests := map[string]struct {
 		df         dataframe.DataFrame

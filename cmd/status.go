@@ -119,13 +119,19 @@ func (o *statusOptions) run(cmd *cobra.Command) error {
 	)
 	parsedFormatFilters := formatter.ParseFormatParameters(
 		o.formatFilters,
-		false,
+		true,
 	)
+	// Columns shown only when the workflow has their values.
+	optionalColumns := []string{"started", "ended", "progress"}
+	if o.verbose {
+		optionalColumns = append(optionalColumns, "command")
+	}
 	err = displayStatusPayload(
 		cmd,
 		payload,
 		header,
 		parsedFormatFilters,
+		optionalColumns,
 		o.jsonOutput,
 	)
 	if err != nil {
@@ -141,6 +147,7 @@ func displayStatusPayload(
 	p *operations.GetWorkflowStatusOKBody,
 	header []string,
 	filters []formatter.FormatFilter,
+	optionalColumns []string,
 	jsonOutput bool,
 ) error {
 	var df dataframe.DataFrame
@@ -186,9 +193,31 @@ func displayStatusPayload(
 		df = df.CBind(dataframe.New(colSeries))
 	}
 
-	df, err := formatter.FormatDataFrame(df, filters)
+	presentFilters, rowsMatch, err := formatter.SplitOptionalFormatFilters(
+		filters,
+		df.Names(),
+		optionalColumns,
+	)
 	if err != nil {
 		return err
+	}
+	if len(filters) > 0 && len(presentFilters) == 0 {
+		// Every selected column is absent: the row has none of them.
+		rows := []map[string]any{}
+		if rowsMatch {
+			rows = append(rows, map[string]any{})
+		}
+		if jsonOutput {
+			return displayer.DisplayJsonOutput(rows, cmd.OutOrStdout())
+		}
+		return nil
+	}
+	df, err = formatter.FormatDataFrame(df, presentFilters)
+	if err != nil {
+		return err
+	}
+	if !rowsMatch {
+		df = df.Subset([]int{})
 	}
 
 	if jsonOutput {

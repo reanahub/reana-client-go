@@ -65,6 +65,37 @@ func ValidateFormatColumns(
 	return nil
 }
 
+// SplitOptionalFormatFilters validates the formatFilters against the columns
+// of a data frame and the optional columns that the command shows only when
+// the data has them. It returns the filters on present columns, and whether
+// rows can match: a filter with a value on an absent optional column matches
+// no row.
+func SplitOptionalFormatFilters(
+	formatFilters []FormatFilter,
+	columns []string,
+	optionalColumns []string,
+) ([]FormatFilter, bool, error) {
+	knownColumns := slices.Clone(columns)
+	for _, column := range optionalColumns {
+		if !slices.Contains(knownColumns, column) {
+			knownColumns = append(knownColumns, column)
+		}
+	}
+	if err := ValidateFormatColumns(formatFilters, knownColumns); err != nil {
+		return nil, false, err
+	}
+	var presentFilters []FormatFilter
+	rowsMatch := true
+	for _, filter := range formatFilters {
+		if slices.Contains(columns, filter.column) {
+			presentFilters = append(presentFilters, filter)
+		} else if filter.filterRows {
+			rowsMatch = false
+		}
+	}
+	return presentFilters, rowsMatch, nil
+}
+
 // FormatDataFrame formats a dataFrame according to the formatFilters provided.
 // The formatFilters can be previously obtained with ParseFormatParameters.
 // Each column is selected once, in the order of its first mention.
