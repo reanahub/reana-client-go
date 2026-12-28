@@ -244,6 +244,36 @@ func (r *logsCommandRunner) run(cmd *cobra.Command) error {
 	return r.retrieveLogs(filters, logsParams, cmd, steps)
 }
 
+// errLiveLogsDisabled reports that the server does not record live logs.
+var errLiveLogsDisabled = errors.New("live logs are not enabled")
+
+// stepWithoutJobError reports a followed step that has no job.
+type stepWithoutJobError struct {
+	step string
+}
+
+func (e stepWithoutJobError) Error() string {
+	return "no job was found for step " + e.step
+}
+
+// followLogsErrorMessage returns the message that explains why the logs
+// cannot be followed, or "" for other errors.
+func followLogsErrorMessage(err error) string {
+	var stepWithoutJob stepWithoutJobError
+	switch {
+	case errors.Is(err, errLiveLogsDisabled):
+		return "Live logs are not enabled. " +
+			"Please rerun the command without the --follow flag."
+	case errors.As(err, &stepWithoutJob):
+		return fmt.Sprintf(
+			"No job was found for step %s. Check the step name, "+
+				"or try again once the step has started.",
+			stepWithoutJob.step,
+		)
+	}
+	return ""
+}
+
 // followLogs follows the logs of a running workflow or job.
 func (r *logsCommandRunner) followLogs(
 	logsParams *operations.GetWorkflowLogsParams,
@@ -276,6 +306,10 @@ func (r *logsCommandRunner) followLogs(
 			logsParams,
 			workflowStatusParams,
 		)
+		if message := followLogsErrorMessage(err); message != "" {
+			displayer.DisplayMessage(message, displayer.Error, false, cmd)
+			return config.ErrEmpty
+		}
 		if err != nil {
 			return err
 		}
@@ -324,7 +358,7 @@ func (r *logsCommandRunner) getLogsWithStatus(
 	if step != "" {
 		job := findJobByStep(workflowLogs.JobLogs, step)
 		if job == nil {
-			return "", "", "", fmt.Errorf("step %s not found", step)
+			return "", "", "", stepWithoutJobError{step: step}
 		}
 		return job.Logs, job.ID, job.Status, nil
 	}
@@ -375,9 +409,7 @@ func (r *logsCommandRunner) getLogs(
 		return logs{}, err
 	}
 	if r.options.follow && !reply.LiveLogsEnabled {
-		return logs{}, fmt.Errorf(
-			"live logs are not enabled, please rerun the command without the --follow flag",
-		)
+		return logs{}, errLiveLogsDisabled
 	}
 	return reply.Logs, nil
 }

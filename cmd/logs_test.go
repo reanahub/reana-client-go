@@ -10,6 +10,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jedib0t/go-pretty/v6/text"
@@ -315,25 +317,6 @@ func TestLogs(t *testing.T) {
 				"Job has completed, you might want to rerun the command without the --follow flag.",
 			},
 		},
-		"follow job that does not exist": {
-			serverResponses: map[string]ServerResponse{
-				fmt.Sprintf(logsPathTemplate, workflowName): {
-					statusCode:   http.StatusOK,
-					responseFile: "logs_empty.json",
-				},
-			},
-			args: []string{
-				"-w",
-				workflowName,
-				"--follow",
-				"--filter",
-				"step=job1",
-			},
-			expected: []string{
-				"step job1 not found",
-			},
-			wantError: true,
-		},
 		"follow logs when server returns logs error": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(logsPathTemplate, workflowName): {
@@ -395,25 +378,95 @@ func TestLogs(t *testing.T) {
 			expected:  []string{"logs reply has no logs object"},
 			wantError: true,
 		},
-		"follow logs when live logs are disabled": {
-			serverResponses: map[string]ServerResponse{
-				fmt.Sprintf(logsPathTemplate, workflowName): {
-					statusCode:   http.StatusOK,
-					responseFile: "logs_complete.json",
-				},
-			},
-			args: []string{"-w", workflowName, "--follow"},
-			expected: []string{
-				"live logs are not enabled, please rerun the command without the --follow flag",
-			},
-			wantError: true,
-		},
 	}
 
 	for name, params := range tests {
 		t.Run(name, func(t *testing.T) {
 			params.cmd = "logs"
 			testCmdRun(t, params)
+		})
+	}
+}
+
+func TestFollowLogsStopsWithOneError(t *testing.T) {
+	workflowName := "my_workflow"
+	tests := map[string]struct {
+		reply   string
+		args    []string
+		message string
+	}{
+		"step without job": {
+			reply: "logs_empty.json",
+			args:  []string{"--filter", "step=job1"},
+			message: "No job was found for step job1. Check the step name, " +
+				"or try again once the step has started.",
+		},
+		"live logs disabled": {
+			reply: "logs_complete.json",
+			message: "Live logs are not enabled. " +
+				"Please rerun the command without the --follow flag.",
+		},
+		"live logs disabled for a step without job": {
+			reply: "logs_complete.json",
+			args:  []string{"--filter", "step=missing"},
+			message: "Live logs are not enabled. " +
+				"Please rerun the command without the --follow flag.",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			body, err := os.ReadFile("../testdata/inputs/" + test.reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			logsPath := fmt.Sprintf(logsPathTemplate, workflowName)
+			var requests atomic.Int32
+			server := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					// Fail a client that keeps following, instead of
+					// serving it the same reply until the test times out.
+					if n := requests.Add(1); n > 1 {
+						t.Errorf("Unexpected request number %d", n)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					if r.URL.Path != logsPath {
+						t.Errorf("Unexpected request to '%v'", r.URL.Path)
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					w.Header().Add("Content-Type", "application/json")
+					_, _ = w.Write(body)
+				}),
+			)
+			savedTestServer(t, server.URL, false)
+			viper.Set("server-url", server.URL)
+			t.Cleanup(func() {
+				server.Close()
+				viper.Reset()
+			})
+
+			stdout, stderr, err := executeCommandStreams(
+				NewRootCmd(),
+				append(
+					[]string{
+						"logs", "-t", "1234", "-w", workflowName, "--follow", "-i", "1",
+					},
+					test.args...,
+				)...,
+			)
+			if !errors.Is(err, config.ErrEmpty) {
+				t.Errorf("Expected config.ErrEmpty, got %v", err)
+			}
+			if stdout != "" {
+				t.Errorf("Expected no standard output, got %q", stdout)
+			}
+			if want := "Error: " + test.message + "\n"; stderr != want {
+				t.Errorf("Expected standard error %q, got %q", want, stderr)
+			}
+			if got := requests.Load(); got != 1 {
+				t.Errorf("Expected one request, got %d", got)
+			}
 		})
 	}
 }
