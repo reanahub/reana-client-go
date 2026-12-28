@@ -4,10 +4,6 @@
 # REANA is free software; you can redistribute it and/or modify it
 # under the terms of the MIT License; see LICENSE file for more details.
 
-# Allocate a TTY only when stdin is one, so the target also runs unattended
-# (CI, scripts); `docker run -t` fails outright without a terminal.
-DOCKER_TTY := $(shell [ -t 0 ] && echo -t)
-
 PROGRAM := reana-client-go
 GO_BIN_DIR_DEFAULT = $(shell command -v go >/dev/null 2>&1 && go env GOBIN)
 GO_PATH_DEFAULT = $(shell command -v go >/dev/null 2>&1 && go env GOPATH)
@@ -18,11 +14,9 @@ EFFECTIVE_BINDIR = $(if $(filter undefined,$(origin BINDIR)),$(DEFAULT_BINDIR),$
 # changes between releases (v0.32.3 emits `interface{}` and `err != io.EOF`,
 # v0.33.2+ drops the per-file header, v0.36+ splits the go-openapi/swag import),
 # so regenerating with the wrong one rewrites every file for no reason.
-SWAGGER = docker run --rm -i $(DOCKER_TTY) --user $(shell id -u):$(shell id -g) \
-	-e HOME=/tmp -e GOPATH=/tmp/go \
-	-e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-	-v $(shell go env GOROOT):/usr/local/go:ro -v $(HOME):$(HOME) \
-	-w $(shell pwd) --pull always quay.io/goswagger/swagger:v0.33.1
+# Build the generator with the local Go toolchain so that it also runs
+# on macOS, where a Linux container cannot execute the host's Go binaries.
+SWAGGER = go run github.com/go-swagger/go-swagger/cmd/swagger@v0.33.1
 
 all: help
 
