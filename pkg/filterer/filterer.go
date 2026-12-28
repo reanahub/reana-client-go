@@ -142,9 +142,34 @@ func (f Filters) GetJson(keys []string) (string, error) {
 
 // ValidateValues validates a given filter key, by comparing its value(s) with the possibleValues provided.
 func (f Filters) ValidateValues(key string, possibleValues []string) error {
+	return f.validateValues(key, possibleValues, slices.Contains[[]string])
+}
+
+// ValidateValuesIgnoringCase validates a given filter key like ValidateValues,
+// comparing the values without regard to letter case.
+func (f Filters) ValidateValuesIgnoringCase(
+	key string,
+	possibleValues []string,
+) error {
+	return f.validateValues(
+		key,
+		possibleValues,
+		func(values []string, value string) bool {
+			return slices.ContainsFunc(values, func(possible string) bool {
+				return strings.EqualFold(possible, value)
+			})
+		},
+	)
+}
+
+func (f Filters) validateValues(
+	key string,
+	possibleValues []string,
+	contains func([]string, string) bool,
+) error {
 	if slices.Contains(f.SingleFilterKeys, key) {
 		value, exists := f.singleValueFilters[key]
-		if exists && !slices.Contains(possibleValues, value) {
+		if exists && !contains(possibleValues, value) {
 			return fmt.Errorf(
 				"'%s' is not a valid value for the filter '%s'\nAvailable values are '%s'",
 				value,
@@ -158,7 +183,7 @@ func (f Filters) ValidateValues(key string, possibleValues []string) error {
 			return nil
 		}
 		for _, value := range values {
-			if !slices.Contains(possibleValues, value) {
+			if !contains(possibleValues, value) {
 				return fmt.Errorf(
 					"'%s' is not a valid value for the filter '%s'\nAvailable values are '%s'",
 					value, key,

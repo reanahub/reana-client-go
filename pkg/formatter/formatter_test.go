@@ -49,6 +49,10 @@ func TestParseFormatParameters(t *testing.T) {
 			formatOptions: []string{"column=value", "column2=value2"},
 			filterRows:    true, wantFilteredRows: true,
 		},
+		"columns in any case": {
+			formatOptions: []string{"COLUMN=Value", "Column2=Value2"},
+			filterRows:    true, wantFilteredRows: true,
+		},
 	}
 
 	for name, test := range tests {
@@ -65,7 +69,9 @@ func TestParseFormatParameters(t *testing.T) {
 				)
 			}
 			for i, filter := range filters {
-				filterCol := strings.SplitN(test.formatOptions[i], "=", 2)[0]
+				filterCol := strings.ToLower(
+					strings.SplitN(test.formatOptions[i], "=", 2)[0],
+				)
 				if filter.column != filterCol {
 					t.Errorf(
 						"Expected filter column %s, got %s",
@@ -183,6 +189,27 @@ func TestFormatDataFrame(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFormatDataFrameSelectsColumnsOnce(t *testing.T) {
+	df := dataframe.New(
+		series.New([]string{"a", "b"}, series.String, "col1"),
+		series.New([]int{1, 2}, series.Int, "col2"),
+	)
+	filters := ParseFormatParameters(
+		[]string{"COL1", "col1", "col2=2", "Col2"},
+		true,
+	)
+	df, err := FormatDataFrame(df, filters)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if got := df.Names(); !reflect.DeepEqual(got, []string{"col1", "col2"}) {
+		t.Errorf("expected columns col1 and col2, got %v", got)
+	}
+	if df.Nrow() != 1 || df.Col("col1").Val(0) != "b" {
+		t.Errorf("expected the row with col2=2 only, got %v", df.Records())
 	}
 }
 

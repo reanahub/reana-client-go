@@ -101,6 +101,16 @@ func (o *shareStatusOptions) run(cmd *cobra.Command) error {
 		return err
 	}
 
+	parsedFormatFilters := formatter.ParseFormatParameters(
+		o.formatFilters,
+		true,
+	)
+	header := []string{"user_email", "valid_until"}
+	err = formatter.ValidateFormatColumns(parsedFormatFilters, header)
+	if err != nil {
+		return err
+	}
+
 	if len(shareStatusResp.Payload.SharedWith) == 0 {
 		if o.jsonOutput {
 			return displayer.DisplayJsonOutput([]any{}, cmd.OutOrStdout())
@@ -114,12 +124,6 @@ func (o *shareStatusOptions) run(cmd *cobra.Command) error {
 
 		return nil
 	}
-
-	parsedFormatFilters := formatter.ParseFormatParameters(
-		o.formatFilters,
-		true,
-	)
-	header := []string{"user_email", "valid_until"}
 
 	err = displayShareStatusPayload(
 		cmd,

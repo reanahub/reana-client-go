@@ -30,6 +30,7 @@ type FormatFilter struct {
 }
 
 // ParseFormatParameters parses a list of formatOptions to a slice of FormatFilter.
+// Column names are case-insensitive and stored in lower case.
 // If the format option has a filter, that will be the value in the struct and the filterRows boolean will be true.
 func ParseFormatParameters(
 	formatOptions []string,
@@ -39,7 +40,7 @@ func ParseFormatParameters(
 	for _, filter := range formatOptions {
 		filterNameAndValue := strings.SplitN(filter, "=", 2)
 		formatFilter := FormatFilter{
-			column:     filterNameAndValue[0],
+			column:     strings.ToLower(filterNameAndValue[0]),
 			filterRows: false,
 		}
 		if filterRows && len(filterNameAndValue) >= 2 {
@@ -66,6 +67,7 @@ func ValidateFormatColumns(
 
 // FormatDataFrame formats a dataFrame according to the formatFilters provided.
 // The formatFilters can be previously obtained with ParseFormatParameters.
+// Each column is selected once, in the order of its first mention.
 func FormatDataFrame(
 	df dataframe.DataFrame,
 	formatFilters []FormatFilter,
@@ -78,7 +80,12 @@ func FormatDataFrame(
 		return df, err
 	}
 	var newCols []series.Series
+	var selected []string
 	for _, filter := range formatFilters {
+		if slices.Contains(selected, filter.column) {
+			continue
+		}
+		selected = append(selected, filter.column)
 		newCols = append(newCols, df.Col(filter.column))
 	}
 	df = dataframe.New(newCols...)

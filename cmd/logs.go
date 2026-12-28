@@ -502,7 +502,7 @@ func parseLogsFilters(filterInput []string) (filterer.Filters, error) {
 		return filters, err
 	}
 
-	err = filters.ValidateValues(
+	err = filters.ValidateValuesIgnoringCase(
 		"compute_backend",
 		config.ReanaComputeBackendKeys,
 	)

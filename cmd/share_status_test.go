@@ -43,6 +43,34 @@ func TestShareStatus(t *testing.T) {
 			expectedStdout: []string{"[]\n"},
 			unwanted:       []string{"not shared with anyone"},
 		},
+		"unknown format column, not shared": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(shareStatusPathTemplate, workflowName): {
+					statusCode: http.StatusOK,
+				},
+			},
+			args: []string{"-w", workflowName, "--format", "nmae"},
+			expected: []string{
+				"invalid value for 'format column': 'nmae'",
+			},
+			unwanted:  []string{"not shared with anyone"},
+			wantError: true,
+		},
+		"unknown format column, not shared, json": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(shareStatusPathTemplate, workflowName): {
+					statusCode: http.StatusOK,
+				},
+			},
+			args: []string{
+				"-w", workflowName, "--json", "--format", "user_email,nmae",
+			},
+			expected: []string{
+				"invalid value for 'format column': 'nmae'",
+			},
+			unwanted:  []string{"[]"},
+			wantError: true,
+		},
 	}
 
 	for name, params := range tests {

@@ -523,6 +523,40 @@ func TestFiltersValidateValues(t *testing.T) {
 	}
 }
 
+func TestFiltersValidateValuesIgnoringCase(t *testing.T) {
+	tests := map[string]struct {
+		inputFilters []string
+		wantError    bool
+	}{
+		"same case":  {inputFilters: []string{"single=value"}},
+		"other case": {inputFilters: []string{"single=VALUE"}},
+		"invalid value": {
+			inputFilters: []string{"single=other"},
+			wantError:    true,
+		},
+		"no such filter": {inputFilters: []string{}},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			filters, err := NewFilters(
+				[]string{"single"},
+				nil,
+				test.inputFilters,
+			)
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			err = filters.ValidateValuesIgnoringCase(
+				"single",
+				[]string{"value"},
+			)
+			if test.wantError != (err != nil) {
+				t.Errorf("expected error %v, got %v", test.wantError, err)
+			}
+		})
+	}
+}
+
 func TestFiltersGetKeyAndValue(t *testing.T) {
 	tests := map[string]struct {
 		filter    string

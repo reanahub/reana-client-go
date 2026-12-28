@@ -143,6 +143,22 @@ func TestLogs(t *testing.T) {
 			expected: []string{"Step: job1"},
 			unwanted: []string{"Step: job2"},
 		},
+		"with filters in any case": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(logsPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "logs_complete.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--filter",
+				"Compute_Backend=KUBERNETES",
+			},
+			expected: []string{"Step: job1"},
+			unwanted: []string{"Step: job2"},
+		},
 		"missing step names": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(logsPathTemplate, workflowName): {
@@ -554,6 +570,9 @@ func TestParseLogsFilters(t *testing.T) {
 		"invalid compute backend filter": {
 			filterInput: []string{"compute_backend=invalid"},
 			wantError:   true,
+		},
+		"compute backend filter in any case": {
+			filterInput: []string{"Compute_Backend=HTCondor"},
 		},
 	}
 

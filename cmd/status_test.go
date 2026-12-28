@@ -71,6 +71,36 @@ func TestStatus(t *testing.T) {
 			},
 			wantError: true,
 		},
+		"format columns in any case": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args:     []string{"-w", workflowName, "--format", "NAME,Progress"},
+			expected: []string{"NAME", "PROGRESS", workflowName, "2/2"},
+			unwanted: []string{"RUN_NUMBER", "STATUS", "finished"},
+		},
+		"repeated format column": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(statusPathTemplate, workflowName): {
+					statusCode:   http.StatusOK,
+					responseFile: "status_finished.json",
+				},
+			},
+			args: []string{
+				"-w",
+				workflowName,
+				"--json",
+				"--format",
+				"NAME,name",
+			},
+			expectedStdout: []string{
+				"[\n  {\n    \"name\": \"my_workflow\"\n  }\n]\n",
+			},
+			unwanted: []string{"name_0"},
+		},
 		"json": {
 			serverResponses: map[string]ServerResponse{
 				fmt.Sprintf(statusPathTemplate, workflowName): {
