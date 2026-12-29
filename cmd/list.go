@@ -11,7 +11,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/reanahub/reana-client-go/client"
@@ -338,7 +337,9 @@ func displayListPayload(
 		return err
 	}
 	sortColumn = strings.ToLower(sortColumn)
-	publicSortColumn := slices.Contains(header, sortColumn)
+	if err := validator.ValidateChoice(sortColumn, header, "sort column"); err != nil {
+		return err
+	}
 	// JSON always uses bytes, irrespective of terminal display options.
 	humanReadable = humanReadable && !jsonOutput
 	var df dataframe.DataFrame
@@ -473,25 +474,15 @@ func displayListPayload(
 		}
 	}
 
-	var err error
-	if publicSortColumn {
-		df, err = formatter.SortDataFrame(
-			df,
-			sortColumn,
-			true,
-			readableToRaw,
-			humanReadable,
-		)
-	} else {
-		err = fmt.Errorf("column '%s' does not exist", sortColumn)
-	}
+	df, err := formatter.SortDataFrame(
+		df,
+		sortColumn,
+		true,
+		readableToRaw,
+		humanReadable,
+	)
 	if err != nil {
-		displayer.DisplayMessage(
-			fmt.Sprintf("sort operation was aborted, %s", err),
-			displayer.Warning,
-			false,
-			cmd,
-		)
+		return err
 	}
 	df, err = formatter.FormatDataFrame(df, formatFilters)
 	if err != nil {

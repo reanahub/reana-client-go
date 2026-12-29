@@ -269,9 +269,45 @@ func TestList(t *testing.T) {
 			},
 			args: []string{"--sort", "invalid"},
 			expected: []string{
-				"Warning: sort operation was aborted, column 'invalid' does not exist",
-				"NAME", "RUN_NUMBER", "CREATED", "STARTED", "ENDED", "STATUS",
+				"invalid value for 'sort column': 'invalid' is not part of " +
+					"'name', 'run_number', 'created', 'started', 'ended', 'status'",
 			},
+			unwanted:  []string{"RUN_NUMBER", "my_workflow"},
+			wantError: true,
+		},
+		"invalid sort column, json": {
+			serverResponses: map[string]ServerResponse{
+				listServerPath: {
+					statusCode:   http.StatusOK,
+					responseFile: "list.json",
+				},
+			},
+			args:      []string{"--json", "--sort", "invalid"},
+			expected:  []string{"invalid value for 'sort column': 'invalid'"},
+			unwanted:  []string{"my_workflow"},
+			wantError: true,
+		},
+		"sort column shown only with an option": {
+			serverResponses: map[string]ServerResponse{
+				listServerPath: {
+					statusCode:   http.StatusOK,
+					responseFile: "list.json",
+				},
+			},
+			args:      []string{"--sort", "size"},
+			expected:  []string{"invalid value for 'sort column': 'size'"},
+			unwanted:  []string{"my_workflow"},
+			wantError: true,
+		},
+		"sort column in any case": {
+			serverResponses: map[string]ServerResponse{
+				listServerPath: {
+					statusCode:   http.StatusOK,
+					responseFile: "list.json",
+				},
+			},
+			args:     []string{"--include-workspace-size", "--sort", "SIZE"},
+			expected: []string{"SIZE", "my_workflow"},
 		},
 		"include shared by others": {
 			serverResponses: map[string]ServerResponse{
@@ -1019,22 +1055,38 @@ func TestListValidatesSortAgainstPublicHeader(t *testing.T) {
 			cmd := &cobra.Command{}
 			cmd.SetOut(out)
 			cmd.SetErr(warnings)
-			if err := displayListPayload(cmd, &payload, []string{"name", "shared_with"}, nil, "", nil, sortColumn, true, false); err != nil {
+			err := displayListPayload(
+				cmd,
+				&payload,
+				[]string{"name", "shared_with"},
+				nil,
+				"",
+				nil,
+				sortColumn,
+				true,
+				false,
+			)
+			if sortColumn != "NaMe" {
+				want := "invalid value for 'sort column': '_reana_source_row'"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %v, want %q", err, want)
+				}
+				if out.Len() != 0 {
+					t.Errorf("internal sort produced output: %s", out)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
+			}
+			if warnings.Len() != 0 {
+				t.Errorf("public sort produced warning: %s", warnings)
 			}
 			rows := decodeJSONOutputRows(t, out)
 			if len(rows) != 2 {
 				t.Fatalf("got %d rows, want 2", len(rows))
 			}
-			wantNames := []string{"a", "b"}
-			if sortColumn == "NaMe" {
-				wantNames = []string{"b", "a"}
-				if warnings.Len() != 0 {
-					t.Errorf("public sort produced warning: %s", warnings)
-				}
-			} else if want := "Warning: sort operation was aborted, column '_reana_source_row' does not exist\n"; warnings.String() != want {
-				t.Errorf("warning = %q, want %q", warnings.String(), want)
-			}
+			wantNames := []string{"b", "a"}
 			for i, row := range rows {
 				if row["name"] != wantNames[i] {
 					t.Errorf(
