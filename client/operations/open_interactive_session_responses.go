@@ -15,6 +15,8 @@ import (
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag"
+
+	"github.com/reanahub/reana-client-go/models"
 )
 
 // OpenInteractiveSessionReader is a Reader for the OpenInteractiveSession structure.
@@ -51,6 +53,12 @@ func (o *OpenInteractiveSessionReader) ReadResponse(response runtime.ClientRespo
 		return nil, result
 	case 404:
 		result := NewOpenInteractiveSessionNotFound()
+		if err := result.readResponse(response, consumer, o.formats); err != nil {
+			return nil, err
+		}
+		return nil, result
+	case 409:
+		result := NewOpenInteractiveSessionConflict()
 		if err := result.readResponse(response, consumer, o.formats); err != nil {
 			return nil, err
 		}
@@ -408,6 +416,76 @@ func (o *OpenInteractiveSessionNotFound) readResponse(response runtime.ClientRes
 	return nil
 }
 
+// NewOpenInteractiveSessionConflict creates a OpenInteractiveSessionConflict with default headers values
+func NewOpenInteractiveSessionConflict() *OpenInteractiveSessionConflict {
+	return &OpenInteractiveSessionConflict{}
+}
+
+/*
+OpenInteractiveSessionConflict describes a response with status code 409, with default header values.
+
+Request failed. Another operation on the workflow, such as a file upload or a deletion, is in progress.
+*/
+type OpenInteractiveSessionConflict struct {
+	Payload *OpenInteractiveSessionConflictBody
+}
+
+// IsSuccess returns true when this open interactive session conflict response has a 2xx status code
+func (o *OpenInteractiveSessionConflict) IsSuccess() bool {
+	return false
+}
+
+// IsRedirect returns true when this open interactive session conflict response has a 3xx status code
+func (o *OpenInteractiveSessionConflict) IsRedirect() bool {
+	return false
+}
+
+// IsClientError returns true when this open interactive session conflict response has a 4xx status code
+func (o *OpenInteractiveSessionConflict) IsClientError() bool {
+	return true
+}
+
+// IsServerError returns true when this open interactive session conflict response has a 5xx status code
+func (o *OpenInteractiveSessionConflict) IsServerError() bool {
+	return false
+}
+
+// IsCode returns true when this open interactive session conflict response a status code equal to that given
+func (o *OpenInteractiveSessionConflict) IsCode(code int) bool {
+	return code == 409
+}
+
+// Code gets the status code for the open interactive session conflict response
+func (o *OpenInteractiveSessionConflict) Code() int {
+	return 409
+}
+
+func (o *OpenInteractiveSessionConflict) Error() string {
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/open/{interactive_session_type}][%d] openInteractiveSessionConflict %s", 409, payload)
+}
+
+func (o *OpenInteractiveSessionConflict) String() string {
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/open/{interactive_session_type}][%d] openInteractiveSessionConflict %s", 409, payload)
+}
+
+func (o *OpenInteractiveSessionConflict) GetPayload() *OpenInteractiveSessionConflictBody {
+	return o.Payload
+}
+
+func (o *OpenInteractiveSessionConflict) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
+
+	o.Payload = new(OpenInteractiveSessionConflictBody)
+
+	// response payload
+	if err := consumer.Consume(response.Body(), o.Payload); err != nil && !stderrors.Is(err, io.EOF) {
+		return err
+	}
+
+	return nil
+}
+
 // NewOpenInteractiveSessionInternalServerError creates a OpenInteractiveSessionInternalServerError with default headers values
 func NewOpenInteractiveSessionInternalServerError() *OpenInteractiveSessionInternalServerError {
 	return &OpenInteractiveSessionInternalServerError{}
@@ -486,9 +564,10 @@ func NewOpenInteractiveSessionServiceUnavailable() *OpenInteractiveSessionServic
 /*
 OpenInteractiveSessionServiceUnavailable describes a response with status code 503, with default header values.
 
-The identity provider or the authentication session store is temporarily unavailable.
+The identity provider, the authentication session store, the workspace mutation lock or the workflow controller is temporarily unavailable.
 */
 type OpenInteractiveSessionServiceUnavailable struct {
+	Payload *models.ErrorResponse
 }
 
 // IsSuccess returns true when this open interactive session service unavailable response has a 2xx status code
@@ -522,14 +601,27 @@ func (o *OpenInteractiveSessionServiceUnavailable) Code() int {
 }
 
 func (o *OpenInteractiveSessionServiceUnavailable) Error() string {
-	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/open/{interactive_session_type}][%d] openInteractiveSessionServiceUnavailable", 503)
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/open/{interactive_session_type}][%d] openInteractiveSessionServiceUnavailable %s", 503, payload)
 }
 
 func (o *OpenInteractiveSessionServiceUnavailable) String() string {
-	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/open/{interactive_session_type}][%d] openInteractiveSessionServiceUnavailable", 503)
+	payload, _ := json.Marshal(o.Payload)
+	return fmt.Sprintf("[POST /api/workflows/{workflow_id_or_name}/open/{interactive_session_type}][%d] openInteractiveSessionServiceUnavailable %s", 503, payload)
+}
+
+func (o *OpenInteractiveSessionServiceUnavailable) GetPayload() *models.ErrorResponse {
+	return o.Payload
 }
 
 func (o *OpenInteractiveSessionServiceUnavailable) readResponse(response runtime.ClientResponse, consumer runtime.Consumer, formats strfmt.Registry) error {
+
+	o.Payload = new(models.ErrorResponse)
+
+	// response payload
+	if err := consumer.Consume(response.Body(), o.Payload); err != nil && !stderrors.Is(err, io.EOF) {
+		return err
+	}
 
 	return nil
 }
@@ -603,6 +695,44 @@ func (o *OpenInteractiveSessionBody) MarshalBinary() ([]byte, error) {
 // UnmarshalBinary interface implementation
 func (o *OpenInteractiveSessionBody) UnmarshalBinary(b []byte) error {
 	var res OpenInteractiveSessionBody
+	if err := swag.ReadJSON(b, &res); err != nil {
+		return err
+	}
+	*o = res
+	return nil
+}
+
+/*
+OpenInteractiveSessionConflictBody open interactive session conflict body
+swagger:model OpenInteractiveSessionConflictBody
+*/
+type OpenInteractiveSessionConflictBody struct {
+
+	// message
+	Message string `json:"message,omitempty"`
+}
+
+// Validate validates this open interactive session conflict body
+func (o *OpenInteractiveSessionConflictBody) Validate(formats strfmt.Registry) error {
+	return nil
+}
+
+// ContextValidate validates this open interactive session conflict body based on context it is used
+func (o *OpenInteractiveSessionConflictBody) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
+	return nil
+}
+
+// MarshalBinary interface implementation
+func (o *OpenInteractiveSessionConflictBody) MarshalBinary() ([]byte, error) {
+	if o == nil {
+		return nil, nil
+	}
+	return swag.WriteJSON(o)
+}
+
+// UnmarshalBinary interface implementation
+func (o *OpenInteractiveSessionConflictBody) UnmarshalBinary(b []byte) error {
+	var res OpenInteractiveSessionConflictBody
 	if err := swag.ReadJSON(b, &res); err != nil {
 		return err
 	}

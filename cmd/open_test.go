@@ -123,6 +123,19 @@ func TestOpen(t *testing.T) {
 			expected:  []string{"Interactive session is already open"},
 			wantError: true,
 		},
+		"workflow being modified": {
+			serverResponses: map[string]ServerResponse{
+				fmt.Sprintf(openPathTemplate, workflowName, "jupyter"): {
+					statusCode:   http.StatusConflict,
+					responseFile: "open_workflow_being_modified.json",
+				},
+			},
+			args: []string{"-w", workflowName},
+			expected: []string{
+				"The workflow workspace is currently being modified.",
+			},
+			wantError: true,
+		},
 	}
 
 	for name, params := range tests {
