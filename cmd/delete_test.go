@@ -234,7 +234,7 @@ func TestDeleteRefusesToKeepWorkspace(t *testing.T) {
 		if err == nil ||
 			!strings.Contains(
 				err.Error(),
-				"always deleted together with its workspace",
+				"always removed once no other run uses it",
 			) ||
 			!strings.Contains(err.Error(), "reana-client-go prune") {
 			t.Errorf("%v: unexpected error: %v", args, err)
@@ -454,6 +454,9 @@ func TestDeleteRestartSeriesRequiresExplicitOption(t *testing.T) {
 	if strings.Contains(err.Error(), "#8") {
 		t.Errorf("Error contains unrelated runs: %q", err)
 	}
+	if strings.Contains(err.Error(), "remove the shared workspace") {
+		t.Errorf("Error claims the shared workspace would be removed: %q", err)
+	}
 	if len(requests) != 2 {
 		t.Errorf("Got %d API requests, want 2", len(requests))
 	}
@@ -509,17 +512,13 @@ func TestDeleteCompletedRestartSeriesByUUID(t *testing.T) {
 	if len(requests) != 5 {
 		t.Fatalf("Got %d API requests, want 5", len(requests))
 	}
+	// The server removes the shared workspace once the last run is deleted.
 	for i, request := range requests[2:] {
-		if request.body.AllRuns {
-			t.Errorf("Delete request %d unexpectedly deletes all runs", i+1)
-		}
-		wantWorkspace := i == 0
-		if request.body.Workspace != wantWorkspace {
+		if request.body.AllRuns || !request.body.Workspace {
 			t.Errorf(
-				"Delete request %d workspace = %t, want %t",
+				"Unexpected delete request %d body: %+v",
 				i+1,
-				request.body.Workspace,
-				wantWorkspace,
+				request.body,
 			)
 		}
 	}
@@ -574,8 +573,16 @@ func TestDeleteAlreadyDeletedRun(t *testing.T) {
 		t,
 		[]string{"-w", "analysis.7.1"},
 		func(request deleteAPIRequest) deleteAPIResponse {
-			if request.method != http.MethodGet ||
-				request.path != "/api/workflows/analysis.7.1/status" {
+			switch request.method + " " + request.path {
+			case "GET /api/workflows/analysis.7.1/status":
+				return deleteStatusResponse(
+					"run-7-1",
+					"analysis.7.1",
+					"deleted",
+				)
+			case "PUT /api/workflows/run-7-1/status":
+				return deleteSuccessResponse()
+			default:
 				t.Errorf(
 					"Unexpected request: %s %s",
 					request.method,
@@ -583,7 +590,6 @@ func TestDeleteAlreadyDeletedRun(t *testing.T) {
 				)
 				return deleteAPIResponse{statusCode: http.StatusNotFound}
 			}
-			return deleteStatusResponse("run-7-1", "analysis.7.1", "deleted")
 		},
 	)
 	if err != nil {
@@ -591,12 +597,152 @@ func TestDeleteAlreadyDeletedRun(t *testing.T) {
 	}
 	if !strings.Contains(
 		output,
-		"Workflow run 'analysis.7.1' is already deleted.",
+		"Workflow run 'analysis.7.1' was already deleted; its cleanup is now complete.",
 	) {
 		t.Errorf("Unexpected output: %q", output)
 	}
-	if len(requests) != 1 {
-		t.Errorf("Got %d API requests, want 1", len(requests))
+	// The repeated deletion skips the restart-series check, since the server
+	// keeps a workspace that other runs still use.
+	if len(requests) != 2 {
+		t.Fatalf("Got %d API requests, want 2", len(requests))
+	}
+	deleteRequest := requests[1]
+	if got := deleteRequest.query.Get("status"); got != "deleted" {
+		t.Errorf("Delete status = %q, want deleted", got)
+	}
+	if !deleteRequest.body.Workspace || deleteRequest.body.AllRuns {
+		t.Errorf("Unexpected delete body: %+v", deleteRequest.body)
+	}
+}
+
+func TestDeleteAlreadyDeletedRunReportsFailedCleanup(t *testing.T) {
+	_, requests, err := executeDeleteCommand(
+		t,
+		[]string{"-w", "analysis.7.1"},
+		func(request deleteAPIRequest) deleteAPIResponse {
+			switch request.method + " " + request.path {
+			case "GET /api/workflows/analysis.7.1/status":
+				return deleteStatusResponse(
+					"run-7-1",
+					"analysis.7.1",
+					"deleted",
+				)
+			case "PUT /api/workflows/run-7-1/status":
+				return deleteFailureResponse(
+					"Workflow analysis.7.1 could not be deleted completely. " +
+						"Please try again.",
+				)
+			default:
+				t.Errorf(
+					"Unexpected request: %s %s",
+					request.method,
+					request.path,
+				)
+				return deleteAPIResponse{statusCode: http.StatusNotFound}
+			}
+		},
+	)
+	if err == nil ||
+		!strings.Contains(err.Error(), "could not be deleted completely") {
+		t.Errorf("Unexpected error: %v", err)
+	}
+	if len(requests) != 2 {
+		t.Errorf("Got %d API requests, want 2", len(requests))
+	}
+}
+
+func TestDeleteAlreadyDeletedRunRetriesRestartSeries(t *testing.T) {
+	output, requests, err := executeDeleteCommand(
+		t,
+		[]string{"-w", "analysis.7.1", "--include-all-restarts"},
+		func(request deleteAPIRequest) deleteAPIResponse {
+			switch request.method + " " + request.path {
+			case "GET /api/workflows/analysis.7.1/status":
+				return deleteStatusResponse(
+					"run-7-1",
+					"analysis.7.1",
+					"deleted",
+				)
+			case "GET /api/workflows":
+				// The list leaves out the deleted run.
+				return deleteListResponse(
+					deleteRun("run-7-2", "analysis.7.2", "finished"),
+				)
+			case "PUT /api/workflows/run-7-1/status",
+				"PUT /api/workflows/run-7-2/status":
+				return deleteSuccessResponse()
+			default:
+				t.Errorf(
+					"Unexpected request: %s %s",
+					request.method,
+					request.path,
+				)
+				return deleteAPIResponse{statusCode: http.StatusNotFound}
+			}
+		},
+	)
+	if err != nil {
+		t.Fatalf("Got unexpected error: %v", err)
+	}
+	for _, want := range []string{
+		"Workflow run 'analysis.7.1' including its restarts has been deleted",
+		"#7.1, #7.2",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("Expected output to contain %q, got %q", want, output)
+		}
+	}
+	if len(requests) != 4 {
+		t.Fatalf("Got %d API requests, want 4", len(requests))
+	}
+	for i, request := range requests[2:] {
+		if request.body.AllRuns || !request.body.Workspace {
+			t.Errorf(
+				"Unexpected delete request %d body: %+v",
+				i+1,
+				request.body,
+			)
+		}
+	}
+}
+
+func TestDeleteAlreadyDeletedRunWithoutRemainingRestarts(t *testing.T) {
+	output, requests, err := executeDeleteCommand(
+		t,
+		[]string{"-w", "analysis.7.1", "--include-all-restarts"},
+		func(request deleteAPIRequest) deleteAPIResponse {
+			switch request.method + " " + request.path {
+			case "GET /api/workflows/analysis.7.1/status":
+				return deleteStatusResponse(
+					"run-7-1",
+					"analysis.7.1",
+					"deleted",
+				)
+			case "GET /api/workflows":
+				return deleteListResponse()
+			case "PUT /api/workflows/run-7-1/status":
+				return deleteSuccessResponse()
+			default:
+				t.Errorf(
+					"Unexpected request: %s %s",
+					request.method,
+					request.path,
+				)
+				return deleteAPIResponse{statusCode: http.StatusNotFound}
+			}
+		},
+	)
+	if err != nil {
+		t.Fatalf("Got unexpected error: %v", err)
+	}
+	if !strings.Contains(
+		output,
+		"Workflow run 'analysis.7.1' was already deleted; its cleanup is now complete.",
+	) {
+		t.Errorf("Unexpected output: %q", output)
+	}
+	if len(requests) != 3 {
+		t.Errorf("Got %d API requests, want 3", len(requests))
 	}
 }
 

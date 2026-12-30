@@ -27,11 +27,12 @@ const deleteDesc = `
 Delete a workflow.
 
 The ` + "``delete``" + ` command removes workflow run(s) from the database. Note that
-the workspace and any open session attached to it will always be deleted,
-even when ` + "``--include-workspace``" + ` is not specified. Note also that you can
-remove all past runs of a workflow by specifying ` + "``--include-all-runs``" + ` flag.
-Restarted runs share a workspace and must be deleted together by specifying
-the ` + "``--include-all-restarts``" + ` flag.
+it also closes any open session attached to the workflow and removes its
+workspace once no other run uses it, even when ` + "``--include-workspace``" + ` is not
+specified. Note also that you can remove all past runs of a workflow by
+specifying ` + "``--include-all-runs``" + ` flag. Restarted runs share a workspace and
+must be deleted together by specifying the ` + "``--include-all-restarts``" + ` flag.
+Deleting a deleted workflow again completes its cleanup, if it was interrupted.
 
 Example:
 
@@ -96,7 +97,7 @@ func newDeleteCmd() *cobra.Command {
 		"include-workspace",
 		"",
 		true,
-		"Delete workspace from REANA. A workflow is always deleted together with its workspace.",
+		"Delete workspace from REANA. The workspace is always removed once no other run uses it.",
 	)
 	f.BoolVarP(
 		&o.includeAllRuns,
@@ -119,9 +120,10 @@ Without this flag, deletion fails for runs in a restart series.`,
 func (o *deleteOptions) validate(cmd *cobra.Command, args []string) error {
 	if !o.includeWorkspace {
 		return errors.New(
-			"a workflow is always deleted together with its workspace, so " +
-				"--include-workspace=false is not supported.\nTo free disk " +
-				"space and keep the workflow, use `reana-client-go prune`",
+			"the workspace of a deleted workflow is always removed once no " +
+				"other run uses it, so --include-workspace=false is not " +
+				"supported.\nTo free disk space and keep the workflow, use " +
+				"`reana-client-go prune`",
 		)
 	}
 	return nil
@@ -144,32 +146,31 @@ func (o *deleteOptions) run(cmd *cobra.Command) error {
 	if fullName == "" {
 		fullName = o.workflow
 	}
-	if selectedRun.Status == "deleted" {
-		displayer.DisplayMessage(
-			fmt.Sprintf("Workflow run '%s' is already deleted.", fullName),
-			displayer.Info,
-			false,
-			cmd,
-		)
-		return nil
+	selectedDeleted := selectedRun.Status == "deleted"
+	if selectedDeleted && !o.includeAllRestarts {
+		return o.repeatDeletion(cmd, selectedRun, fullName)
 	}
 
+	// With --include-all-restarts, a deleted run still leads to its remaining
+	// restarts, so that a retry completes an interrupted series deletion.
 	siblings, err := o.getRestartSiblings(selectedRun, fullName)
 	if err != nil {
 		return err
 	}
 	if len(siblings) == 0 {
+		if selectedDeleted {
+			return o.repeatDeletion(cmd, selectedRun, fullName)
+		}
 		return o.deleteSingleRun(cmd, fullName)
 	}
 
 	seriesLabels := restartSeriesLabels(fullName, siblings)
 	if !o.includeAllRestarts {
 		return fmt.Errorf(
-			"cannot delete workflow run '%s': it is part of a restart series. "+
-				"Restarted runs share the same workspace, so deleting one run "+
-				"would remove the shared workspace and leave other runs in an "+
-				"inconsistent state.\nRelated runs: %s\nRerun the command with "+
-				"--include-all-restarts to delete this run and its restarts",
+			"cannot delete workflow run '%s': it is part of a restart series "+
+				"whose runs share the same workspace.\nRelated runs: %s\n"+
+				"Rerun the command with --include-all-restarts to delete this "+
+				"run and its restarts",
 			fullName,
 			workflows.FormatRunLabelList(seriesLabels, maxRestartLabels),
 		)
@@ -187,6 +188,39 @@ func (o *deleteOptions) run(cmd *cobra.Command) error {
 	}
 
 	return o.deleteRestartSeries(cmd, selectedRun, fullName, siblings)
+}
+
+// repeatDeletion asks the server to delete a deleted workflow run again, which
+// completes its cleanup if it was interrupted. The server keeps a workspace
+// that other runs still use.
+func (o *deleteOptions) repeatDeletion(
+	cmd *cobra.Command,
+	selectedRun *operations.GetWorkflowStatusOKBody,
+	fullName string,
+) error {
+	workflow := selectedRun.ID
+	if workflow == "" {
+		workflow = fullName
+	}
+	if err := workflows.UpdateStatus(
+		o.token,
+		workflow,
+		"deleted",
+		o.includeWorkspace,
+		false,
+	); err != nil {
+		return err
+	}
+	displayer.DisplayMessage(
+		fmt.Sprintf(
+			"Workflow run '%s' was already deleted; its cleanup is now complete.",
+			fullName,
+		),
+		displayer.Success,
+		false,
+		cmd,
+	)
+	return nil
 }
 
 func (o *deleteOptions) deleteAllRuns(cmd *cobra.Command) error {
@@ -339,7 +373,7 @@ func (o *deleteOptions) deleteRestartSeries(
 				o.token,
 				idOrName,
 				"deleted",
-				false,
+				o.includeWorkspace,
 				false,
 			)
 		}
